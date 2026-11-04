@@ -1,9 +1,7 @@
 import { createBrowserRouter } from "react-router-dom";
-import Home from "../pages/Home";
-import Login from "../pages/Login";
-import InfConta from "../pages/InfConta";
-import Register from "../pages/Register";
 
+import Home from "../componentes/home/Home";
+import Login from "../componentes/auth/Login";
 
 export const router = createBrowserRouter([
   {
@@ -14,13 +12,8 @@ export const router = createBrowserRouter([
     path: "/login",
     element: <Login />,
   },
-  { 
-    path: "/account",
-    element: <InfConta />
-  },
-
   {
-    path: "/Register",
-    element: <Register />
+    path: "/admin/login",
+    element: <Login />,
   },
 ]);
