@@ -80,7 +80,7 @@ Registro dos serviços com cobrança recorrente. **Não anote aqui número de ca
 
 | Serviço | Para que serve | Cartão | Valor | Cobrança | Desde | Observação |
 |---|---|---|---|---|---|---|
-| Claude (assinatura) | Desenvolvimento e manutenção do site | PicPay | _preencher_ | Mensal | _preencher_ | Valor fixo do plano contratado |
+| Claude (assinatura) | Desenvolvimento e manutenção do site | PicPay | R$ 110/mês | Mensal | _preencher_ | Valor fixo do plano contratado |
 | Firebase (plano Blaze) | Banco de dados, login, imagens e servidor da loja | PicPay | R$ 0 a ~R$ 10/mês (estimado) | Mensal, por uso | _preencher_ | Configurar alerta de orçamento no Google Cloud (ex.: R$ 20). O alerta avisa, mas não bloqueia gastos |
 | Cloudflare Pages | Hospedagem do site | — | R$ 0 | — | — | Plano gratuito, sem cartão |
 | Domínio `innigersexshop.com.br` | Endereço da loja | _preencher_ | ~R$ 40/ano | Anual | _preencher_ | Registro.br |
