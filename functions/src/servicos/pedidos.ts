@@ -96,13 +96,13 @@ export async function criarPedido(entrada: EntradaPedido, usuario: Usuario): Pro
     falhar("failed-precondition", "Alguns itens do carrinho mudaram. Revise o carrinho.", { problemas: previa.problemas });
   }
   const cupomPrevio = await avaliarCupom(entrada.cupom, previa.linhas, usuario.uid);
-  const opcoesFrete = await cotarFrete(configuracaoLoja, { cep: entrada.endereco.cep, uf: uf! }, previa, cupomPrevio.resultado?.freteGratis ?? false);
+  const opcoesFrete = await cotarFrete(configuracaoLoja, { cep: entrada.endereco.cep, uf: uf }, previa, cupomPrevio.resultado?.freteGratis ?? false);
   const frete: OpcaoFrete | undefined = opcoesFrete.find((o) => o.id === entrada.freteId);
   if (!frete) falhar("failed-precondition", "A opção de frete escolhida não está mais disponível. Recalcule o frete.");
 
   // 2) Transação: revalida tudo, reserva estoque e grava o pedido.
   const agora = Date.now();
-  const reservaMinutos = provedor!.id === "pix_manual" ? config.pagamento.pixManual.expiracaoHoras * 60 : config.pagamento.reservaMinutos;
+  const reservaMinutos = provedor.id === "pix_manual" ? config.pagamento.pixManual.expiracaoHoras * 60 : config.pagamento.reservaMinutos;
   let pedidoId = "";
   let produtosComMudanca: string[] = [];
 
@@ -128,7 +128,7 @@ export async function criarPedido(entrada: EntradaPedido, usuario: Usuario): Pro
       if (cupom.resultado && !cupom.resultado.valido) falhar("failed-precondition", cupom.resultado.mensagem ?? "Cupom inválido.");
 
       const desconto = cupom.resultado?.descontoCentavos ?? 0;
-      const total = resultado.subtotalCentavos - desconto + frete!.valorCentavos;
+      const total = resultado.subtotalCentavos - desconto + frete.valorCentavos;
       if (total <= 0) falhar("failed-precondition", "Valor do pedido inválido.");
 
       // Código legível usado como ID do documento.
@@ -151,14 +151,14 @@ export async function criarPedido(entrada: EntradaPedido, usuario: Usuario): Pro
         usuarioId: usuario.uid,
         visitante: usuario.anonimo,
         cliente: entrada.cliente,
-        endereco: frete!.provedor === "retirada" ? null : { ...entrada.endereco, uf: uf! },
+        endereco: frete.provedor === "retirada" ? null : { ...entrada.endereco, uf: uf },
         itens: resultado.linhas.map(({ produtoId, variacaoId, sku, nome, variacaoNome, imagem, quantidade, precoUnitarioCentavos, totalCentavos, pesoGramas }) =>
           ({ produtoId, variacaoId, sku, nome, variacaoNome, imagem, quantidade, precoUnitarioCentavos, totalCentavos, pesoGramas })),
-        valores: { subtotalCentavos: resultado.subtotalCentavos, descontoCentavos: desconto, freteCentavos: frete!.valorCentavos, totalCentavos: total },
+        valores: { subtotalCentavos: resultado.subtotalCentavos, descontoCentavos: desconto, freteCentavos: frete.valorCentavos, totalCentavos: total },
         cupom: cupom.resultado?.valido ? { codigo: cupom.resultado.codigo, descontoCentavos: desconto, freteGratis: cupom.resultado.freteGratis } : null,
-        frete: frete!,
+        frete: frete,
         pagamento: {
-          provedor: provedor!.id,
+          provedor: provedor.id,
           metodo: entrada.pagamento.metodo,
           status: "pendente",
           referenciaExterna: null,
@@ -202,17 +202,17 @@ async function retomarPedidoExistente(pedidoId: string, uid: string): Promise<Re
   const doc = await adminDb.collection("pedidos").doc(pedidoId).get();
   const pedido = doc.data() as Pedido | undefined;
   if (!pedido || pedido.usuarioId !== uid) falhar("not-found", "Pedido não encontrado.");
-  if (pedido!.status === "aguardando_pagamento" && !pedido!.pagamento.urlPagamento && !pedido!.pagamento.pixCopiaECola) {
+  if (pedido.status === "aguardando_pagamento" && !pedido.pagamento.urlPagamento && !pedido.pagamento.pixCopiaECola) {
     return gerarCobranca(pedidoId);
   }
   return {
     pedidoId,
-    codigo: pedido!.codigo,
+    codigo: pedido.codigo,
     pagamento: {
-      provedor: pedido!.pagamento.provedor,
-      urlPagamento: pedido!.pagamento.urlPagamento,
-      pixCopiaECola: pedido!.pagamento.pixCopiaECola,
-      expiraEm: pedido!.pagamento.expiraEm?.toDate().toISOString() ?? null,
+      provedor: pedido.pagamento.provedor,
+      urlPagamento: pedido.pagamento.urlPagamento,
+      pixCopiaECola: pedido.pagamento.pixCopiaECola,
+      expiraEm: pedido.pagamento.expiraEm?.toDate().toISOString() ?? null,
       erro: null,
     },
   };
@@ -224,21 +224,20 @@ export async function gerarCobranca(pedidoId: string, uidSolicitante?: string): 
   const doc = await ref.get();
   const pedido = doc.data() as Pedido | undefined;
   if (!pedido || (uidSolicitante && pedido.usuarioId !== uidSolicitante)) falhar("not-found", "Pedido não encontrado.");
-  if (pedido!.status !== "aguardando_pagamento") falhar("failed-precondition", "Este pedido não aguarda pagamento.");
-  const provedor = obterProvedorPagamento(pedido!.pagamento.provedor);
+  if (pedido.status !== "aguardando_pagamento") falhar("failed-precondition", "Este pedido não aguarda pagamento.");
+  const provedor = obterProvedorPagamento(pedido.pagamento.provedor);
   const config = obterConfiguracao();
-  let erro: string | null = null;
   try {
     if (!provedor) throw new ErroProvedorPagamento("Provedor desconhecido", false);
     const cobranca = await provedor.criarCobranca({
       id: pedidoId,
-      codigo: pedido!.codigo,
-      totalCentavos: pedido!.valores.totalCentavos,
-      cliente: pedido!.cliente,
-      itens: pedido!.itens.map((i) => ({ sku: i.sku, quantidade: i.quantidade, precoUnitarioCentavos: i.precoUnitarioCentavos })),
-      freteCentavos: pedido!.valores.freteCentavos,
-      descontoCentavos: pedido!.valores.descontoCentavos,
-    }, pedido!.pagamento.metodo, config);
+      codigo: pedido.codigo,
+      totalCentavos: pedido.valores.totalCentavos,
+      cliente: pedido.cliente,
+      itens: pedido.itens.map((i) => ({ sku: i.sku, quantidade: i.quantidade, precoUnitarioCentavos: i.precoUnitarioCentavos })),
+      freteCentavos: pedido.valores.freteCentavos,
+      descontoCentavos: pedido.valores.descontoCentavos,
+    }, pedido.pagamento.metodo, config);
     const expira = cobranca.expiraEm ? Timestamp.fromDate(cobranca.expiraEm) : null;
     await ref.update({
       "pagamento.referenciaExterna": provedor.id === "mercadopago" ? null : cobranca.referenciaExterna,
@@ -246,18 +245,18 @@ export async function gerarCobranca(pedidoId: string, uidSolicitante?: string): 
       "pagamento.urlPagamento": cobranca.urlPagamento,
       "pagamento.pixCopiaECola": cobranca.pixCopiaECola,
       "pagamento.expiraEm": expira,
-      ...(expira && expira.toMillis() > (pedido!.estoque.reservaExpiraEm?.toMillis() ?? 0) ? { "estoque.reservaExpiraEm": expira } : {}),
+      ...(expira && expira.toMillis() > (pedido.estoque.reservaExpiraEm?.toMillis() ?? 0) ? { "estoque.reservaExpiraEm": expira } : {}),
       atualizadoEm: FieldValue.serverTimestamp(),
     });
     return {
       pedidoId,
-      codigo: pedido!.codigo,
+      codigo: pedido.codigo,
       pagamento: { provedor: provedor.id, urlPagamento: cobranca.urlPagamento, pixCopiaECola: cobranca.pixCopiaECola, expiraEm: cobranca.expiraEm?.toISOString() ?? null, erro: null },
     };
   } catch (falha) {
-    erro = "Não foi possível iniciar o pagamento agora. Tente novamente em instantes.";
-    logger.error("COBRANCA_FALHOU", { pedidoId, provedor: pedido!.pagamento.provedor, erro: falha instanceof Error ? falha.message : String(falha) });
-    return { pedidoId, codigo: pedido!.codigo, pagamento: { provedor: pedido!.pagamento.provedor, urlPagamento: null, pixCopiaECola: null, expiraEm: null, erro } };
+    const erro = "Não foi possível iniciar o pagamento agora. Tente novamente em instantes.";
+    logger.error("COBRANCA_FALHOU", { pedidoId, provedor: pedido.pagamento.provedor, erro: falha instanceof Error ? falha.message : String(falha) });
+    return { pedidoId, codigo: pedido.codigo, pagamento: { provedor: pedido.pagamento.provedor, urlPagamento: null, pixCopiaECola: null, expiraEm: null, erro } };
   }
 }
 
@@ -468,12 +467,12 @@ export async function cancelarPedido(
   const pedido = doc.data() as Pedido | undefined;
   if (!pedido) falhar("not-found", "Pedido não encontrado.");
 
-  if (pedido!.status === "aguardando_pagamento") {
+  if (pedido.status === "aguardando_pagamento") {
     await aplicarPagamento(pedidoId, { status: "cancelado", referenciaExterna: null, valorCentavos: null, origem: origem === "cliente" ? "sistema" : "administrador", responsavel, nota: motivo });
     return { resultado: "cancelado" };
   }
   if (origem === "cliente") {
-    if (!["pago", "em_separacao"].includes(pedido!.status)) falhar("failed-precondition", "Este pedido não pode mais ser cancelado pelo site. Fale com o atendimento.");
+    if (!["pago", "em_separacao"].includes(pedido.status)) falhar("failed-precondition", "Este pedido não pode mais ser cancelado pelo site. Fale com o atendimento.");
     await ref.update({
       cancelamentoSolicitado: true,
       historico: FieldValue.arrayUnion(evento("cancelamento_solicitado", "cliente", motivo)),
@@ -481,7 +480,7 @@ export async function cancelarPedido(
     });
     return { resultado: "solicitado" };
   }
-  if (!["pago", "em_separacao"].includes(pedido!.status)) {
+  if (!["pago", "em_separacao"].includes(pedido.status)) {
     falhar("failed-precondition", "Pedidos enviados devem ser tratados como devolução/reembolso.");
   }
   return reembolsarPedido(pedidoId, responsavel, motivo);
@@ -491,21 +490,21 @@ export async function reembolsarPedido(pedidoId: string, responsavel: string, mo
   const doc = await adminDb.collection("pedidos").doc(pedidoId).get();
   const pedido = doc.data() as Pedido | undefined;
   if (!pedido) falhar("not-found", "Pedido não encontrado.");
-  if (pedido!.pagamento.status !== "aprovado") falhar("failed-precondition", "Somente pagamentos aprovados podem ser reembolsados.");
-  const provedor = obterProvedorPagamento(pedido!.pagamento.provedor);
+  if (pedido.pagamento.status !== "aprovado") falhar("failed-precondition", "Somente pagamentos aprovados podem ser reembolsados.");
+  const provedor = obterProvedorPagamento(pedido.pagamento.provedor);
   const config = obterConfiguracao();
-  if (provedor?.reembolsar && pedido!.pagamento.referenciaExterna) {
+  if (provedor?.reembolsar && pedido.pagamento.referenciaExterna) {
     try {
-      await provedor.reembolsar(pedido!.pagamento.referenciaExterna, null, config);
+      await provedor.reembolsar(pedido.pagamento.referenciaExterna, null, config);
     } catch (erro) {
       logger.error("REEMBOLSO_FALHOU", { pedidoId, erro: String(erro) });
       falhar("unavailable", "O provedor de pagamento não confirmou o reembolso. Tente novamente ou faça pelo painel do provedor.");
     }
-    await aplicarPagamento(pedidoId, { status: "reembolsado", referenciaExterna: null, valorCentavos: null, reembolsadoCentavos: pedido!.valores.totalCentavos, origem: "administrador", responsavel, nota: motivo });
+    await aplicarPagamento(pedidoId, { status: "reembolsado", referenciaExterna: null, valorCentavos: null, reembolsadoCentavos: pedido.valores.totalCentavos, origem: "administrador", responsavel, nota: motivo });
     return { resultado: "cancelado" };
   }
   // Pix direto: a devolução é feita pela loja no banco; aqui só registramos.
-  await aplicarPagamento(pedidoId, { status: "reembolsado", referenciaExterna: null, valorCentavos: null, reembolsadoCentavos: pedido!.valores.totalCentavos, origem: "administrador", responsavel, nota: `${motivo} (reembolso manual registrado)` });
+  await aplicarPagamento(pedidoId, { status: "reembolsado", referenciaExterna: null, valorCentavos: null, reembolsadoCentavos: pedido.valores.totalCentavos, origem: "administrador", responsavel, nota: `${motivo} (reembolso manual registrado)` });
   return { resultado: "reembolso_manual" };
 }
 

@@ -32,9 +32,9 @@ export class ErroNegocio extends HttpsError {
   }
 }
 
-export const falhar = (codigo: FunctionsErrorCode, mensagem: string, detalhes?: Record<string, unknown>): never => {
+export function falhar(codigo: FunctionsErrorCode, mensagem: string, detalhes?: Record<string, unknown>): never {
   throw new ErroNegocio(codigo, mensagem, detalhes);
-};
+}
 
 export interface Usuario {
   uid: string;
@@ -151,26 +151,26 @@ export async function carregarAdministrador(requisicao: CallableRequest<unknown>
   if (!usuario || !token || token.admin !== true || usuario.anonimo) {
     falhar("permission-denied", "Acesso administrativo não autorizado.");
   }
-  if (!usuario!.emailVerificado) falhar("permission-denied", "Confirme seu e-mail para acessar o painel.");
+  if (!usuario.emailVerificado) falhar("permission-denied", "Confirme seu e-mail para acessar o painel.");
 
-  const emCache = cacheAdmin.get(usuario!.uid);
+  const emCache = cacheAdmin.get(usuario.uid);
   if (emCache && emCache.expira > Date.now() && emCache.admin) return emCache.admin;
 
-  const doc = await adminDb.collection("administradores").doc(usuario!.uid).get();
+  const doc = await adminDb.collection("administradores").doc(usuario.uid).get();
   const registro = doc.data();
   const cargo = registro?.cargo;
-  if (!doc.exists || registro?.status !== "ativo" || !cargoValido(cargo) || token!.cargo !== cargo) {
-    cacheAdmin.set(usuario!.uid, { expira: Date.now() + 10_000, admin: null });
+  if (!doc.exists || registro?.status !== "ativo" || !cargoValido(cargo) || token.cargo !== cargo) {
+    cacheAdmin.set(usuario.uid, { expira: Date.now() + 10_000, admin: null });
     falhar("permission-denied", "Acesso administrativo não autorizado.");
   }
   const uidProprietario = obterUidProprietario();
-  const proprietario = uidProprietario !== null && usuario!.uid === uidProprietario;
+  const proprietario = uidProprietario !== null && usuario.uid === uidProprietario;
   if (cargo === "super_admin" && !proprietario) {
     falhar("permission-denied", "Cargo de proprietário inválido para esta conta.");
   }
   const permissoes = new Set(obterPermissoesEfetivas(cargo, registro?.permissoes));
-  const admin: Administrador = { ...usuario!, cargo, permissoes, proprietario };
-  cacheAdmin.set(usuario!.uid, { expira: Date.now() + 30_000, admin });
+  const admin: Administrador = { ...usuario, cargo, permissoes, proprietario };
+  cacheAdmin.set(usuario.uid, { expira: Date.now() + 30_000, admin });
   return admin;
 }
 
@@ -217,7 +217,7 @@ export async function executarAcao(
     }
   } else if (definicao.exigeLogin) {
     if (!usuario) falhar("unauthenticated", "Faça login para continuar.");
-    if (usuario!.anonimo && !definicao.permitirAnonimo) falhar("unauthenticated", "Faça login com sua conta para continuar.");
+    if (usuario.anonimo && !definicao.permitirAnonimo) falhar("unauthenticated", "Faça login com sua conta para continuar.");
   }
 
   const [maximo, janela] = definicao.limite ?? (modo === "admin" ? [120, 60] : [60, 60]);

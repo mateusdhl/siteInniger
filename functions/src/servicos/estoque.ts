@@ -100,7 +100,7 @@ export function aplicarAjustes(
     const anterior = produtos.get(id);
     if (anterior && produtoDisponivel(anterior) !== produtoDisponivel(produto)) mudouDisponibilidade.push(id);
     const ref: DocumentReference = adminDb.collection("produtos").doc(id);
-    t.update(ref, { estoque: produto.estoque, variacoes: produto.variacoes, vendas: produto.vendas ?? 0, atualizadoEm: FieldValue.serverTimestamp() });
+    t.update(ref, { estoque: produto.estoque, variacoes: produto.variacoes, vendas: produto.vendas ?? 0, alertaEstoque: calcularAlertaEstoque(produto), atualizadoEm: FieldValue.serverTimestamp() });
     produtos.set(id, produto);
   }
   return mudouDisponibilidade;
@@ -125,6 +125,13 @@ export function haEstoqueParaItens(
     if (estoqueDisponivel(item) < quantidade) return false;
   }
   return true;
+}
+
+/** Sinaliza produtos com algum item controlado no mínimo ou abaixo dele. */
+export function calcularAlertaEstoque(produto: Pick<ProdutoLoja, "estoque" | "variacoes">): boolean {
+  const ativas = produto.variacoes.filter((v) => v.ativo);
+  const itens = ativas.length > 0 ? ativas.map((v) => v.estoque) : [produto.estoque];
+  return itens.some((i) => i.controlar && i.fisico - i.reservado <= i.minimo);
 }
 
 export function ajustesDoPedido(

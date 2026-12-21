@@ -118,3 +118,11 @@ export {
 export {
   atualizarImportacaoFornecedor,
 } from "./endpoints/fornecedores/atualizarImportacaoFornecedor";
+/* =========================================================
+   E-COMMERCE: APIs CHAMÁVEIS, WEBHOOKS E ROTINAS
+========================================================= */
+
+export { lojaApi } from "./api/lojaApi";
+export { contaApi } from "./api/contaApi";
+export { adminApi } from "./api/adminApi";
+export { webhookMercadoPago, rotinaLoja } from "./api/webhooks";
