@@ -12,7 +12,7 @@
     "migracao:verificar": "node --env-file=.env.local --env-file=.env.migracao.local -e \"if(process.env.GCLOUD_PROJECT!=='demo-inniger'||process.env.GOOGLE_CLOUD_PROJECT!=='demo-inniger'||process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099'||process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.NODE_ENV!=='development'||process.env.FIREBASE_CONFIG||process.env.K_SERVICE||process.env.FUNCTION_TARGET){throw new Error('Ambiente de migracao invalido');} const {adminApp}=require('./lib/config/firebaseAdmin.js'); if(adminApp.options.projectId!=='demo-inniger'){throw new Error('Projeto SDK invalido');} console.table({projetoSDK:adminApp.options.projectId,auth:process.env.FIREBASE_AUTH_EMULATOR_HOST,firestore:process.env.FIRESTORE_EMULATOR_HOST,ambiente:process.env.NODE_ENV}); console.log('Configuracao local aprovada');\"",
     "migracao:simular": "npm run build && npm run migracao:verificar && node --env-file=.env.local --env-file=.env.migracao.local ./lib/scripts/migrarPermissoesProprietario.js",
     "migracao:aplicar": "npm run build && npm run migracao:verificar && node --env-file=.env.local --env-file=.env.migracao.local ./lib/scripts/migrarPermissoesProprietario.js --aplicar",
-    "test": "vitest run test/dominio.test.ts",
+    "test": "vitest run test/dominio.test.ts test/importadorMiess.test.ts",
     "test:integracao": "firebase emulators:exec --only firestore,auth,storage --project demo-inniger \"vitest run test/integracao\"",
     "test:todos": "npm run test && npm run test:integracao",
     "typecheck": "tsc --noEmit",

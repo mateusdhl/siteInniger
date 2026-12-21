@@ -388,6 +388,215 @@ function analisarUrlProdutoMiess(
 }
 
 /* =========================================================
+   CATÁLOGO PÚBLICO VTEX DA MIESS
+
+   A página de produto da Miess não publica JSON-LD nem
+   metadados Open Graph de produto. A loja roda em VTEX,
+   cuja API pública de catálogo devolve os dados do
+   produto pelo mesmo slug da URL.
+
+   Os dados são convertidos em um bloco JSON-LD Product
+   e entregues ao importador genérico, que continua
+   aplicando as permissões do fornecedor (imagens,
+   descrições, preços) e a rastreabilidade.
+========================================================= */
+
+interface ResultadoCatalogoVtex {
+  readonly jsonLd: string;
+
+  readonly quantidadeVariacoes: number;
+}
+
+function textoVtex(
+  valor: unknown,
+  maximo = 2000,
+): string | null {
+  if (typeof valor !== "string") {
+    return null;
+  }
+
+  const texto = valor.trim();
+
+  return texto.length > 0 && texto.length <= maximo
+    ? texto
+    : null;
+}
+
+function numeroVtex(valor: unknown): number | null {
+  return typeof valor === "number" &&
+    Number.isFinite(valor) &&
+    valor >= 0
+    ? valor
+    : null;
+}
+
+function registroVtex(
+  valor: unknown,
+): Record<string, unknown> | null {
+  return typeof valor === "object" &&
+    valor !== null &&
+    !Array.isArray(valor)
+    ? valor as Record<string, unknown>
+    : null;
+}
+
+export function converterCatalogoVtexMiess(
+  corpo: string,
+  slugExterno: string,
+  urlProduto: string,
+): ResultadoCatalogoVtex | null {
+  let dados: unknown;
+
+  try {
+    dados = JSON.parse(corpo);
+  } catch {
+    return null;
+  }
+
+  if (!Array.isArray(dados) || dados.length !== 1) {
+    return null;
+  }
+
+  const produto = registroVtex(dados[0]);
+
+  if (!produto) {
+    return null;
+  }
+
+  const linkText = textoVtex(produto.linkText, 500);
+
+  if (
+    !linkText ||
+    linkText.toLowerCase() !== slugExterno.toLowerCase()
+  ) {
+    return null;
+  }
+
+  const nome = textoVtex(produto.productName, 300);
+
+  if (!nome) {
+    return null;
+  }
+
+  const itens = Array.isArray(produto.items)
+    ? produto.items
+        .map(registroVtex)
+        .filter((item): item is Record<string, unknown> => item !== null)
+    : [];
+
+  const item = itens[0] ?? null;
+
+  const vendedores = item && Array.isArray(item.sellers)
+    ? item.sellers
+        .map(registroVtex)
+        .filter((v): v is Record<string, unknown> => v !== null)
+    : [];
+
+  const vendedor =
+    vendedores.find((v) => v.sellerDefault === true) ??
+    vendedores[0] ??
+    null;
+
+  const oferta = vendedor
+    ? registroVtex(vendedor.commertialOffer)
+    : null;
+
+  const preco = oferta ? numeroVtex(oferta.Price) : null;
+
+  const quantidade = oferta
+    ? numeroVtex(oferta.AvailableQuantity)
+    : null;
+
+  const ean = item ? textoVtex(item.ean, 20) : null;
+
+  const gtin = ean && /^(\d{8}|\d{12,14})$/.test(ean)
+    ? ean
+    : null;
+
+  const referencia =
+    textoVtex(produto.productReference, 100) ??
+    textoVtex(produto.productReferenceCode, 100);
+
+  const categorias = Array.isArray(produto.categories)
+    ? produto.categories
+        .map((c) => textoVtex(c, 300))
+        .filter((c): c is string => c !== null)
+    : [];
+
+  const categoria = categorias[0]
+    ? categorias[0]
+        .split("/")
+        .map((parte) => parte.trim())
+        .filter(Boolean)
+        .join(" > ")
+    : null;
+
+  const imagens = item && Array.isArray(item.images)
+    ? item.images
+        .map(registroVtex)
+        .map((img) => (img ? textoVtex(img.imageUrl, 1000) : null))
+        .filter((url): url is string =>
+          url !== null && url.startsWith("https://"))
+        .slice(0, 10)
+    : [];
+
+  const marca = textoVtex(produto.brand, 200);
+
+  const jsonLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: nome,
+    url: urlProduto,
+    ...(textoVtex(produto.productId, 50)
+      ? { productID: textoVtex(produto.productId, 50) }
+      : {}),
+    ...(referencia ? { sku: referencia, mpn: referencia } : {}),
+    ...(gtin ? { gtin } : {}),
+    ...(marca ? { brand: { "@type": "Brand", name: marca } } : {}),
+    ...(categoria ? { category: categoria } : {}),
+    ...(textoVtex(produto.description, 20000)
+      ? { description: textoVtex(produto.description, 20000) }
+      : {}),
+    ...(imagens.length > 0 ? { image: imagens } : {}),
+    ...(preco !== null && preco > 0
+      ? {
+          offers: {
+            "@type": "Offer",
+            url: urlProduto,
+            price: preco.toFixed(2),
+            priceCurrency: "BRL",
+            availability:
+              quantidade !== null && quantidade > 0
+                ? "https://schema.org/InStock"
+                : "https://schema.org/OutOfStock",
+          },
+        }
+      : {}),
+  };
+
+  return {
+    // Impede que o conteúdo externo feche a tag <script>.
+    jsonLd: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+
+    quantidadeVariacoes: itens.length,
+  };
+}
+
+function injetarJsonLd(
+  html: string,
+  jsonLd: string,
+): string {
+  const bloco =
+    `<script type="application/ld+json">${jsonLd}</script>`;
+
+  const fimHead = html.search(/<\/head\s*>/i);
+
+  return fimHead >= 0
+    ? html.slice(0, fimHead) + bloco + html.slice(fimHead)
+    : bloco + html;
+}
+
+/* =========================================================
    CONSTRUIR MÉTRICAS
 ========================================================= */
 
@@ -831,6 +1040,56 @@ export class ImportadorMiess
          requisição HTTP.
       =================================================== */
 
+      /* ===================================================
+         COMPLEMENTAR COM O CATÁLOGO PÚBLICO VTEX
+
+         Falhas aqui não interrompem a importação:
+         o importador genérico ainda analisa o HTML.
+      =================================================== */
+
+      let quantidadeVariacoesVtex = 0;
+
+      const respostaCatalogo =
+        await contexto.clienteHttp.obter({
+          url:
+            `https://${produtoFinal.dominio}` +
+            "/api/catalog_system/pub/products/search/" +
+            encodeURIComponent(produtoFinal.slugExterno) +
+            "/p",
+
+          tiposConteudoAceitos: [
+            "application/json",
+          ],
+        });
+
+      contexto.signal.throwIfAborted();
+
+      if (respostaCatalogo.sucesso) {
+        const catalogo =
+          converterCatalogoVtexMiess(
+            respostaCatalogo.resposta.corpo,
+
+            produtoFinal.slugExterno,
+
+            paginaInicial.url,
+          );
+
+        if (catalogo) {
+          quantidadeVariacoesVtex =
+            catalogo.quantidadeVariacoes;
+
+          paginaInicial = {
+            ...paginaInicial,
+
+            corpo: injetarJsonLd(
+              paginaInicial.corpo,
+
+              catalogo.jsonLd,
+            ),
+          };
+        }
+      }
+
       const contextoGenerico:
         ContextoExecucaoImportador = {
           ...contexto,
@@ -969,6 +1228,28 @@ export class ImportadorMiess
 
             mensagem:
               "A referência candidata da URL original é diferente da referência da página final.",
+
+            exigeRevisao: true,
+          },
+
+          contexto.limites
+            .maximoAvisos,
+        );
+      }
+
+      if (quantidadeVariacoesVtex > 1) {
+        adicionarAviso(
+          avisos,
+
+          {
+            codigo:
+              "EXTRACAO_PARCIAL",
+
+            campo:
+              "variacoes",
+
+            mensagem:
+              `O produto possui ${quantidadeVariacoesVtex} variações na Miess; foram usados os dados da primeira. Confira cor, tamanho e preço.`,
 
             exigeRevisao: true,
           },
