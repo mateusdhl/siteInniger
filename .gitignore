@@ -126,3 +126,7 @@ Desktop.ini
 firebase-debug*.log
 firestore-debug*.log
 ui-debug*.log
+# Backups/exportações de emuladores (podem conter dados pessoais)
+inniger-emulator-backup/
+*-emulator-backup/
+*.zip

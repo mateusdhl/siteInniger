@@ -90,3 +90,31 @@ export {
 export {
   confirmarCadastroImportado,
 } from "./endpoints/produtos/confirmarCadastroImportado";
+
+/* =========================================================
+   ENDPOINTS DE GERENCIAMENTO DE FORNECEDORES
+========================================================= */
+
+export {
+  cadastrarFornecedor,
+} from "./endpoints/fornecedores/cadastrarFornecedor";
+
+export {
+  listarFornecedores,
+} from "./endpoints/fornecedores/listarFornecedores";
+
+export {
+  consultarFornecedor,
+} from "./endpoints/fornecedores/consultarFornecedor";
+
+export {
+  atualizarFornecedor,
+} from "./endpoints/fornecedores/atualizarFornecedor";
+
+export {
+  alterarStatusFornecedor,
+} from "./endpoints/fornecedores/alterarStatusFornecedor";
+
+export {
+  atualizarImportacaoFornecedor,
+} from "./endpoints/fornecedores/atualizarImportacaoFornecedor";

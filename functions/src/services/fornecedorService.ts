@@ -1,5 +1,6 @@
 import {
   FieldValue,
+  type Transaction,
 } from "firebase-admin/firestore";
 
 import {
@@ -9,11 +10,14 @@ import {
 import {
   PERMISSOES,
   type ContextoAutenticacao,
+  type Permissao,
   type AdministradorAutenticado,
 } from "../types/autenticacao";
 
 import {
   VERSAO_SCHEMA_FORNECEDOR,
+  STATUS_FORNECEDOR,
+  type ConfiguracaoImportacaoFornecedor,
   TIPOS_FORNECEDOR,
   MODALIDADES_FORNECIMENTO,
   type NovoFornecedor,
@@ -28,7 +32,11 @@ import {
 
 import {
   normalizarDominioUrl,
+  normalizarDominiosPermitidos,
 } from "../utils/validacaoUrl";
+
+import { obterImportador } from "../importadores/registroImportadores";
+import type { ValorAuditoria } from "../types/auditoria";
 
 import {
   registrarAuditoriaEmTransacao,
@@ -1692,4 +1700,212 @@ export async function cadastrarFornecedor(
       .toDate()
       .toISOString(),
   };
+}
+/* =========================================================
+   GERENCIAMENTO DE FORNECEDORES
+========================================================= */
+
+function validarIdFornecedor(valor: unknown): string {
+  if (typeof valor !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(valor)) {
+    dadosInvalidos("fornecedorId");
+  }
+  return valor;
+}
+
+async function autorizarOperacaoFornecedor(
+  transacao: Transaction,
+  contexto: ContextoAutenticacao,
+  permissao: Permissao,
+): Promise<AdministradorAutenticado> {
+  const usuario = contexto.usuario;
+  if (usuario.perfil !== "administrador" || !usuario.emailVerificado ||
+      !contexto.appCheckValidado) {
+    throw new ErroFornecedor("ACESSO_NEGADO", "Acesso administrativo não autorizado.", 403);
+  }
+  const documento = await transacao.get(adminDb.collection(COLECOES.administradores).doc(usuario.uid));
+  const registro = documento.data();
+  if (!registro || registro.uid !== usuario.uid || registro.status !== "ativo" || registro.cargo !== usuario.cargo) {
+    throw new ErroFornecedor("ACESSO_NEGADO", "Conta administrativa não autorizada.", 403);
+  }
+  if (registro.versaoPermissoes !== usuario.versaoPermissoes) {
+    throw new ErroFornecedor("PERMISSOES_DESATUALIZADAS", "Autentique-se novamente.", 403);
+  }
+  if (!usuario.permissoes.includes(permissao) || !Array.isArray(registro.permissoes) || !registro.permissoes.includes(permissao)) {
+    throw new ErroFornecedor("PERMISSAO_INSUFICIENTE", "Permissão insuficiente.", 403);
+  }
+  return usuario;
+}
+
+function fornecedorPersistido(valor: unknown, id: string): Fornecedor {
+  const fornecedor = valor as Fornecedor | undefined;
+  if (!fornecedor) {
+    throw new ErroFornecedor("FORNECEDOR_NAO_ENCONTRADO", "Fornecedor não encontrado.", 404);
+  }
+  if (fornecedor.id !== id || fornecedor.versaoSchema !== VERSAO_SCHEMA_FORNECEDOR ||
+      !Number.isSafeInteger(fornecedor.versao) || fornecedor.versao < 1 ||
+      !STATUS_FORNECEDOR.includes(fornecedor.status)) {
+    throw new ErroFornecedor("ERRO_INTERNO", "Cadastro inconsistente.", 500);
+  }
+  return fornecedor;
+}
+
+function respostaFornecedor(fornecedor: Fornecedor) {
+  return {
+    ...fornecedor,
+    criadoEm: fornecedor.criadoEm.toDate().toISOString(),
+    atualizadoEm: fornecedor.atualizadoEm.toDate().toISOString(),
+    autorizacaoConteudo: {
+      ...fornecedor.autorizacaoConteudo,
+      verificadoEm: fornecedor.autorizacaoConteudo.verificadoEm?.toDate().toISOString() ?? null,
+    },
+    controleSincronizacao: {
+      ...fornecedor.controleSincronizacao,
+      ultimaTentativaEm: fornecedor.controleSincronizacao.ultimaTentativaEm?.toDate().toISOString() ?? null,
+      ultimaSincronizacaoEm: fornecedor.controleSincronizacao.ultimaSincronizacaoEm?.toDate().toISOString() ?? null,
+      proximaSincronizacaoEm: fornecedor.controleSincronizacao.proximaSincronizacaoEm?.toDate().toISOString() ?? null,
+    },
+  };
+}
+
+export async function consultarFornecedor(id: unknown, contexto: ContextoAutenticacao) {
+  const fornecedorId = validarIdFornecedor(id);
+  return adminDb.runTransaction(async (transacao) => {
+    await autorizarOperacaoFornecedor(transacao, contexto, PERMISSOES.FORNECEDORES_VISUALIZAR);
+    const documento = await transacao.get(adminDb.collection(COLECOES.fornecedores).doc(fornecedorId));
+    return respostaFornecedor(fornecedorPersistido(documento.data(), fornecedorId));
+  });
+}
+
+export async function listarFornecedores(valor: unknown, contexto: ContextoAutenticacao) {
+  const dados = validarObjeto(valor, "filtros", ["limite", "cursor", "status"]);
+  const limite = dados.limite ?? 25;
+  if (typeof limite !== "number" || !Number.isSafeInteger(limite) || limite < 1 || limite > 100) {
+    dadosInvalidos("limite");
+  }
+  const cursor = dados.cursor === null || dados.cursor === undefined ? null : validarIdFornecedor(dados.cursor);
+  const status = dados.status === undefined ? null : validarEnumeracao(dados.status, STATUS_FORNECEDOR, "status");
+  return adminDb.runTransaction(async (transacao) => {
+    await autorizarOperacaoFornecedor(transacao, contexto, PERMISSOES.FORNECEDORES_VISUALIZAR);
+    let consulta = adminDb.collection(COLECOES.fornecedores).orderBy("__name__");
+    if (status !== null) consulta = consulta.where("status", "==", status);
+    if (cursor !== null) consulta = consulta.startAfter(cursor);
+    const resultado = await transacao.get(consulta.limit(limite + 1));
+    const documentos = resultado.docs.slice(0, limite);
+    return {
+      fornecedores: documentos.map((doc) => respostaFornecedor(fornecedorPersistido(doc.data(), doc.id))),
+      proximoCursor: resultado.size > limite ? documentos[documentos.length - 1].id : null,
+    };
+  });
+}
+
+function validarVersaoFornecedor(valor: unknown, fornecedor: Fornecedor): void {
+  if (typeof valor !== "number" || !Number.isSafeInteger(valor) || valor < 1) dadosInvalidos("versaoEsperada");
+  if (valor !== fornecedor.versao || valor >= Number.MAX_SAFE_INTEGER) {
+    throw new ErroFornecedor("VERSAO_DESATUALIZADA", "Atualize os dados antes de continuar.", 409);
+  }
+}
+
+export async function atualizarFornecedor(valor: unknown, contexto: ContextoAutenticacao) {
+  const entrada = validarObjeto(valor, "atualizacao", ["fornecedorId", "versaoEsperada", "dados"]);
+  const id = validarIdFornecedor(entrada.fornecedorId);
+  const campos = ["identificacao", "contato", "endereco", "condicoesComerciais", "logistica", "observacoesInternas"];
+  const alteracoes = validarObjeto(entrada.dados, "dados", campos);
+  if (Object.keys(alteracoes).length === 0) dadosInvalidos("dados");
+  return adminDb.runTransaction(async (transacao) => {
+    const administrador = await autorizarOperacaoFornecedor(transacao, contexto, PERMISSOES.FORNECEDORES_EDITAR);
+    const referencia = adminDb.collection(COLECOES.fornecedores).doc(id);
+    const atual = fornecedorPersistido((await transacao.get(referencia)).data(), id);
+    validarVersaoFornecedor(entrada.versaoEsperada, atual);
+    const dados = validarNovoFornecedor({
+      identificacao: atual.identificacao, contato: atual.contato, endereco: atual.endereco,
+      condicoesComerciais: atual.condicoesComerciais, logistica: atual.logistica,
+      observacoesInternas: atual.observacoesInternas, ...alteracoes,
+    });
+    const anterior = atual.identificacao.cnpj;
+    const novo = dados.identificacao.cnpj;
+    if (anterior !== novo) {
+      const reservas = adminDb.collection(COLECOES.reservasCnpj);
+      const antiga = anterior ? await transacao.get(reservas.doc(anterior)) : null;
+      const futura = novo ? await transacao.get(reservas.doc(novo)) : null;
+      if (antiga && antiga.data()?.fornecedorId !== id) throw new ErroFornecedor("ERRO_INTERNO", "Reserva fiscal inconsistente.", 500);
+      if (futura?.exists) throw new ErroFornecedor("CNPJ_DUPLICADO", "CNPJ já cadastrado.", 409);
+      if (antiga) transacao.delete(antiga.ref);
+      if (novo) transacao.create(reservas.doc(novo), { fornecedorId: id, criadoEm: FieldValue.serverTimestamp() });
+    }
+    transacao.update(referencia, { ...dados, versao: atual.versao + 1, atualizadoPor: administrador.uid, atualizadoEm: FieldValue.serverTimestamp() });
+    registrarAuditoriaEmTransacao(transacao, {
+      categoria: "auditoria", modulo: "integracoes", acao: "OPERACAO_CONCLUIDA", severidade: "info", status: "sucesso", origem: "backend",
+      descricao: "Dados cadastrais do fornecedor atualizados.", ator: { uid: administrador.uid, perfil: "administrador" }, contexto: contexto.auditoria,
+      entidade: { tipo: "fornecedor", id }, alteracoes: { camposAlterados: Object.keys(alteracoes), antes: { versao: atual.versao }, depois: { versao: atual.versao + 1 } },
+    });
+    return { id, versao: atual.versao + 1 };
+  });
+}
+
+export async function alterarStatusFornecedor(valor: unknown, contexto: ContextoAutenticacao) {
+  const entrada = validarObjeto(valor, "status", ["fornecedorId", "versaoEsperada", "status", "motivo"]);
+  const id = validarIdFornecedor(entrada.fornecedorId);
+  const status = validarEnumeracao(entrada.status, STATUS_FORNECEDOR, "status");
+  validarTexto(entrada.motivo, "motivo", 500);
+  return adminDb.runTransaction(async (transacao) => {
+    const administrador = await autorizarOperacaoFornecedor(transacao, contexto, PERMISSOES.FORNECEDORES_GERENCIAR);
+    const referencia = adminDb.collection(COLECOES.fornecedores).doc(id);
+    const atual = fornecedorPersistido((await transacao.get(referencia)).data(), id);
+    validarVersaoFornecedor(entrada.versaoEsperada, atual);
+    if (atual.status === status) return { id, status, versao: atual.versao };
+    transacao.update(referencia, { status, versao: atual.versao + 1, atualizadoPor: administrador.uid, atualizadoEm: FieldValue.serverTimestamp() });
+    registrarAuditoriaEmTransacao(transacao, {
+      categoria: "auditoria", modulo: "integracoes", acao: "CONFIGURACAO_ALTERADA", severidade: "info", status: "sucesso", origem: "backend",
+      descricao: "Status do fornecedor alterado.", ator: { uid: administrador.uid, perfil: "administrador" }, contexto: contexto.auditoria,
+      entidade: { tipo: "fornecedor", id }, alteracoes: { camposAlterados: ["status"], antes: { status: atual.status, versao: atual.versao }, depois: { status, versao: atual.versao + 1 } },
+    });
+    return { id, status, versao: atual.versao + 1 };
+  });
+}
+
+export async function atualizarImportacaoFornecedor(valor: unknown, contexto: ContextoAutenticacao) {
+  const entrada = validarObjeto(valor, "integracao", ["fornecedorId", "versaoEsperada", "configuracao"]);
+  const id = validarIdFornecedor(entrada.fornecedorId);
+  const campos = ["habilitada", "adaptadorId", "tiposIntegracao", "dominiosPermitidos", "permiteImportacaoImagens", "permiteImportacaoDescricoes", "permiteImportacaoPrecos", "permiteImportacaoEstoque", "requerAutenticacaoExterna"];
+  const dados = validarObjeto(entrada.configuracao, "configuracao", campos);
+  function booleano(campo: string): boolean {
+    const valor = dados[campo];
+    if (typeof valor !== "boolean") dadosInvalidos(campo);
+    return valor;
+  }
+  const habilitada = booleano("habilitada");
+  const adaptadorId = dados.adaptadorId === null ? null : validarTexto(dados.adaptadorId, "adaptadorId", 128);
+  const tipos = validarListaEnumeracoes(dados.tiposIntegracao, ["manual", "url"] as const, "tiposIntegracao");
+  const dominios = Array.isArray(dados.dominiosPermitidos) && dados.dominiosPermitidos.length === 0 ? [] : normalizarDominiosPermitidos(dados.dominiosPermitidos);
+  if (!dominios) dadosInvalidos("dominiosPermitidos");
+  if (habilitada && (!adaptadorId || !tipos.includes("url") || dominios.length === 0)) dadosInvalidos("configuracao", "Informe adaptador e domínios autorizados.");
+  if (adaptadorId !== null) {
+    const adaptador = obterImportador(adaptadorId);
+    if (!adaptador || !adaptador.identificacao.tiposIntegracao.includes("url")) dadosInvalidos("adaptadorId", "Adaptador indisponível.");
+    if (!adaptador.identificacao.generico && dominios.some((dominio) => !adaptador.identificacao.dominiosSuportados.includes(dominio))) dadosInvalidos("dominiosPermitidos", "Domínio incompatível com o adaptador.");
+  }
+  const configuracao: ConfiguracaoImportacaoFornecedor = {
+    habilitada, adaptadorId, tiposIntegracao: tipos, dominiosPermitidos: dominios,
+    permiteImportacaoImagens: booleano("permiteImportacaoImagens"),
+    permiteImportacaoDescricoes: booleano("permiteImportacaoDescricoes"),
+    permiteImportacaoPrecos: booleano("permiteImportacaoPrecos"),
+    permiteImportacaoEstoque: booleano("permiteImportacaoEstoque"),
+    requerAutenticacaoExterna: booleano("requerAutenticacaoExterna"),
+  };
+  if (configuracao.habilitada && configuracao.requerAutenticacaoExterna) dadosInvalidos("requerAutenticacaoExterna", "Integração autenticada ainda indisponível.");
+  return adminDb.runTransaction(async (transacao) => {
+    const administrador = await autorizarOperacaoFornecedor(transacao, contexto, PERMISSOES.FORNECEDORES_CONFIGURAR_INTEGRACAO);
+    const referencia = adminDb.collection(COLECOES.fornecedores).doc(id);
+    const atual = fornecedorPersistido((await transacao.get(referencia)).data(), id);
+    validarVersaoFornecedor(entrada.versaoEsperada, atual);
+    // A autorização de conteúdo terá uma operação própria. Não habilitar cópia nesta etapa.
+    if (configuracao.permiteImportacaoImagens || configuracao.permiteImportacaoDescricoes) dadosInvalidos("configuracao", "A importação de conteúdo depende de autorização específica.");
+    transacao.update(referencia, { importacao: configuracao, versao: atual.versao + 1, atualizadoPor: administrador.uid, atualizadoEm: FieldValue.serverTimestamp() });
+    registrarAuditoriaEmTransacao(transacao, {
+      categoria: "auditoria", modulo: "integracoes", acao: "CONFIGURACAO_ALTERADA", severidade: "info", status: "sucesso", origem: "backend",
+      descricao: "Configuração de importação do fornecedor alterada.", ator: { uid: administrador.uid, perfil: "administrador" }, contexto: contexto.auditoria,
+      entidade: { tipo: "fornecedor", id }, alteracoes: { camposAlterados: ["importacao"], antes: { importacao: atual.importacao as unknown as ValorAuditoria, versao: atual.versao }, depois: { importacao: configuracao as unknown as ValorAuditoria, versao: atual.versao + 1 } },
+    });
+    return { id, versao: atual.versao + 1 };
+  });
 }

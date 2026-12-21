@@ -313,12 +313,12 @@ async function cadastrarFornecedorMiess(): Promise<void> {
   const {
     adminApp,
     adminDb,
-  } = await import("../config/firebaseAdmin");
+  } = await import("../config/firebaseAdmin.js");
 
   const {
     criarContextoAuditoria,
     registrarAuditoriaEmTransacao,
-  } = await import("../services/auditoriaService");
+  } = await import("../services/auditoriaService.js");
 
   if (
     adminApp.options.projectId !== PROJETO_LOCAL
