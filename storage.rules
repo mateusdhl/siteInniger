@@ -1,0 +1,34 @@
+rules_version = '2';
+
+service firebase.storage {
+
+  match /b/{bucket}/o {
+
+    // =====================================================
+    // INNIGER - REGRAS DE SEGURANÇA DO STORAGE
+    // =====================================================
+
+    // Política padrão:
+    // Negar qualquer acesso direto pelo cliente.
+    //
+    // As operações autorizadas serão realizadas
+    // pelo backend utilizando o Firebase Admin SDK.
+    //
+    // O backend será responsável por:
+    // - Autenticação;
+    // - Autorização;
+    // - Validação dos arquivos;
+    // - Controle de permissões;
+    // - Registros de auditoria.
+
+    match /{allPaths=**} {
+
+      allow read: if false;
+
+      allow write: if false;
+
+    }
+
+  }
+
+}

@@ -1,0 +1,184 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+
+  match /databases/{database}/documents {
+
+    /* =====================================================
+       FUNÇÕES DE SEGURANÇA
+    ===================================================== */
+
+    function autenticado() {
+      return request.auth != null;
+    }
+
+    function emailVerificado() {
+      return autenticado()
+        && request.auth.token.email_verified == true;
+    }
+
+    function administrador() {
+      return emailVerificado()
+        && request.auth.token.get('admin', false) == true;
+    }
+
+    function auditor() {
+      return administrador()
+        && request.auth.token.get('auditor', false) == true;
+    }
+
+    function proprietario(usuarioId) {
+      return autenticado()
+        && request.auth.uid == usuarioId;
+    }
+
+    /* =====================================================
+       PRODUTOS INTERNOS
+
+       Contém custos, fornecedores, estoque interno
+       e informações administrativas.
+    ===================================================== */
+
+    match /produtos/{produtoId} {
+
+      allow read: if administrador();
+
+      // Escritas serão realizadas pelo backend seguro.
+      allow create, update, delete: if false;
+    }
+
+    /* =====================================================
+       CATÁLOGO PÚBLICO
+
+       Somente informações destinadas à loja.
+    ===================================================== */
+
+    match /catalogo/{produtoId} {
+
+      allow read: if resource.data.publicado == true
+        || administrador();
+
+      allow create, update, delete: if false;
+    }
+
+    /* =====================================================
+       CLIENTES
+    ===================================================== */
+
+    match /clientes/{usuarioId} {
+
+      allow read: if administrador()
+        || (
+          proprietario(usuarioId)
+          && emailVerificado()
+        );
+
+      allow create, update, delete: if false;
+    }
+
+    /* =====================================================
+       ADMINISTRADORES
+    ===================================================== */
+
+    match /administradores/{usuarioId} {
+
+      allow read: if administrador()
+        && proprietario(usuarioId);
+
+      allow create, update, delete: if false;
+    }
+
+    /* =====================================================
+       PEDIDOS
+    ===================================================== */
+
+    match /pedidos/{pedidoId} {
+
+      allow read: if administrador()
+        || (
+          emailVerificado()
+          && proprietario(resource.data.usuarioId)
+        );
+
+      allow create, update, delete: if false;
+    }
+
+    /* =====================================================
+       PAGAMENTOS
+    ===================================================== */
+
+    match /pagamentos/{pagamentoId} {
+
+      allow read, write: if false;
+    }
+
+    /* =====================================================
+       LOGS DE AUDITORIA
+
+       Nenhuma operação direta pelo frontend.
+       Consultas serão realizadas pelo backend.
+    ===================================================== */
+
+    match /logsAuditoria/{logId} {
+
+      allow read, write: if false;
+    }
+
+    /* =====================================================
+       LOGS DE SEGURANÇA
+    ===================================================== */
+
+    match /logsSeguranca/{logId} {
+
+      allow read, write: if false;
+    }
+
+    /* =====================================================
+       LOGS OPERACIONAIS
+    ===================================================== */
+
+    match /logsOperacionais/{logId} {
+
+      allow read, write: if false;
+    }
+
+    /* =====================================================
+       EVENTOS ANALÍTICOS BRUTOS
+    ===================================================== */
+
+    match /eventosAnaliticos/{eventoId} {
+
+      allow read, write: if false;
+    }
+
+    /* =====================================================
+       INDICADORES ANALÍTICOS AGREGADOS
+    ===================================================== */
+
+    match /indicadores/{indicadorId} {
+
+      allow read: if administrador();
+
+      allow create, update, delete: if false;
+    }
+
+    /* =====================================================
+       CONFIGURAÇÕES INTERNAS
+    ===================================================== */
+
+    match /configuracoes/{configuracaoId} {
+
+      allow read, write: if false;
+    }
+
+    /* =====================================================
+       NEGAR ACESSO POR PADRÃO
+    ===================================================== */
+
+    match /{document=**} {
+
+      allow read, write: if false;
+    }
+  }
+}

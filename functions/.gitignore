@@ -1,0 +1,81 @@
+# =========================================================
+# INNIGER - BACKEND GITIGNORE
+# =========================================================
+
+# Compiled JavaScript files
+lib/
+
+# TypeScript declaration files
+typings/
+*.tsbuildinfo
+
+# Node.js dependency directory
+node_modules/
+
+# =========================================================
+# ENVIRONMENT VARIABLES
+# =========================================================
+
+.env
+.env.*
+!.env.example
+*.local
+
+# =========================================================
+# CREDENTIALS AND PRIVATE KEYS
+# =========================================================
+
+serviceAccount*.json
+service-account*.json
+firebase-adminsdk*.json
+credentials.json
+secrets.json
+*.pem
+*.key
+*.p12
+*.pfx
+.secret
+.secret.*
+
+# =========================================================
+# FIREBASE
+# =========================================================
+
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+firestore-debug.log
+ui-debug.log
+database-debug.log
+
+# =========================================================
+# LOGS
+# =========================================================
+
+logs/
+*.log
+npm-debug.log*
+
+# =========================================================
+# TESTS AND COVERAGE
+# =========================================================
+
+coverage/
+.nyc_output/
+
+# =========================================================
+# TEMPORARY FILES
+# =========================================================
+
+tmp/
+temp/
+*.tmp
+*.bak
+
+# =========================================================
+# OPERATING SYSTEM
+# =========================================================
+
+.DS_Store
+Thumbs.db
+Desktop.ini
