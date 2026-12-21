@@ -73,3 +73,16 @@ Custos fora da infraestrutura:
 | Melhor Envio | Cadastro gratuito | Opcional |
 | Brevo/Resend | Cadastro gratuito + domínio verificado | SPF/DKIM no DNS |
 | Conta bancária com Pix | Chave Pix da empresa | Para o Pix direto |
+
+## 6. Gastos cadastrados (controle do proprietário)
+
+Registro dos serviços com cobrança recorrente. **Não anote aqui número de cartão, validade, CVV nem senhas:** só o nome do cartão usado.
+
+| Serviço | Para que serve | Cartão | Valor | Cobrança | Desde | Observação |
+|---|---|---|---|---|---|---|
+| Claude (assinatura) | Desenvolvimento e manutenção do site | PicPay | _preencher_ | Mensal | _preencher_ | Valor fixo do plano contratado |
+| Firebase (plano Blaze) | Banco de dados, login, imagens e servidor da loja | PicPay | R$ 0 a ~R$ 10/mês (estimado) | Mensal, por uso | _preencher_ | Configurar alerta de orçamento no Google Cloud (ex.: R$ 20). O alerta avisa, mas não bloqueia gastos |
+| Cloudflare Pages | Hospedagem do site | — | R$ 0 | — | — | Plano gratuito, sem cartão |
+| Domínio `innigersexshop.com.br` | Endereço da loja | _preencher_ | ~R$ 40/ano | Anual | _preencher_ | Registro.br |
+
+**Revisão mensal:** confira a fatura do PicPay e o painel de faturamento do Google Cloud (Faturamento > Relatórios). Se o Firebase passar do esperado, veja a seção 3.
