@@ -75,6 +75,7 @@ const CONFIGURACAO_AUTH = Object.freeze({
 const CARGOS_ADMINISTRATIVOS: readonly CargoAdministrativo[] =
   Object.freeze([
     "super_admin",
+    "administrador",
     "gerente",
     "operador",
     "financeiro",

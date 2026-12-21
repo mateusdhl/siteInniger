@@ -57,6 +57,8 @@ const CARGOS_ADMINISTRATIVOS:
 
     "super_admin",
 
+    "administrador",
+
     "gerente",
 
     "operador",

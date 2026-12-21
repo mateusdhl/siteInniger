@@ -17,6 +17,7 @@ export type PerfilAcesso =
 
 export type CargoAdministrativo =
   | "super_admin"
+  | "administrador"
   | "gerente"
   | "operador"
   | "financeiro"
@@ -202,6 +203,17 @@ export const PERMISSOES = Object.freeze({
 
   PAGAMENTOS_ESTORNAR:
     "pagamentos:estornar",
+
+  /* MARKETING, ATENDIMENTO, FINANCEIRO E AVALIAÇÕES */
+
+  MARKETING_VISUALIZAR: "marketing:visualizar",
+  MARKETING_GERENCIAR: "marketing:gerenciar",
+  ATENDIMENTO_VISUALIZAR: "atendimento:visualizar",
+  ATENDIMENTO_RESPONDER: "atendimento:responder",
+  FINANCEIRO_VISUALIZAR: "financeiro:visualizar",
+  FINANCEIRO_EXPORTAR: "financeiro:exportar",
+  AVALIACOES_MODERAR: "avaliacoes:moderar",
+
 
   /* =======================================================
      ADMINISTRADORES

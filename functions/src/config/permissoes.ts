@@ -79,6 +79,18 @@ export const PERMISSOES_POR_CARGO: Readonly<
   super_admin: TODAS_PERMISSOES,
 
   /* =======================================================
+     ADMINISTRADOR - todas as permissões, exceto as
+     exclusivas do proprietário.
+  ======================================================= */
+
+  administrador: Object.freeze(
+    Object.values(PERMISSOES).filter(
+      (permissao) =>
+        !PERMISSOES_EXCLUSIVAS_PROPRIETARIO.includes(permissao),
+    ),
+  ),
+
+  /* =======================================================
      GERENTE
   ======================================================= */
 
@@ -139,6 +151,14 @@ export const PERMISSOES_POR_CARGO: Readonly<
 
     // Indicadores
     PERMISSOES.INDICADORES_VISUALIZAR,
+    PERMISSOES.MARKETING_VISUALIZAR,
+    PERMISSOES.MARKETING_GERENCIAR,
+    PERMISSOES.ATENDIMENTO_VISUALIZAR,
+    PERMISSOES.ATENDIMENTO_RESPONDER,
+    PERMISSOES.FINANCEIRO_VISUALIZAR,
+    PERMISSOES.AVALIACOES_MODERAR,
+    PERMISSOES.PAGAMENTOS_VISUALIZAR,
+    PERMISSOES.CONFIGURACOES_VISUALIZAR,
   ]),
 
   /* =======================================================
@@ -172,6 +192,11 @@ export const PERMISSOES_POR_CARGO: Readonly<
     PERMISSOES.MIDIAS_VISUALIZAR,
     PERMISSOES.MIDIAS_ENVIAR,
     PERMISSOES.MIDIAS_EDITAR,
+    PERMISSOES.PEDIDOS_VISUALIZAR,
+    PERMISSOES.PEDIDOS_GERENCIAR,
+    PERMISSOES.ESTOQUE_AJUSTAR,
+    PERMISSOES.ESTOQUE_MOVIMENTACOES,
+    PERMISSOES.ATENDIMENTO_VISUALIZAR,
   ]),
 
   /* =======================================================
@@ -206,6 +231,9 @@ export const PERMISSOES_POR_CARGO: Readonly<
 
     // Indicadores
     PERMISSOES.INDICADORES_VISUALIZAR,
+    PERMISSOES.FINANCEIRO_VISUALIZAR,
+    PERMISSOES.FINANCEIRO_EXPORTAR,
+    PERMISSOES.MARKETING_VISUALIZAR,
   ]),
 
   /* =======================================================
@@ -260,6 +288,9 @@ export const PERMISSOES_POR_CARGO: Readonly<
 
     // Configurações
     PERMISSOES.CONFIGURACOES_VISUALIZAR,
+    PERMISSOES.FINANCEIRO_VISUALIZAR,
+    PERMISSOES.MARKETING_VISUALIZAR,
+    PERMISSOES.ATENDIMENTO_VISUALIZAR,
   ]),
 
   /* =======================================================
@@ -285,6 +316,9 @@ export const PERMISSOES_POR_CARGO: Readonly<
 
     // Pedidos
     PERMISSOES.PEDIDOS_VISUALIZAR,
+    PERMISSOES.ATENDIMENTO_VISUALIZAR,
+    PERMISSOES.ATENDIMENTO_RESPONDER,
+    PERMISSOES.AVALIACOES_MODERAR,
   ]),
 });
 
