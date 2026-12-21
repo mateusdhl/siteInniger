@@ -1,204 +1,66 @@
-import {
-  getApp,
-  getApps,
-  initializeApp,
-} from "firebase-admin/app";
-
+import { getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-
 import { getFirestore } from "firebase-admin/firestore";
-
 import { getStorage } from "firebase-admin/storage";
-
 import { getAppCheck } from "firebase-admin/app-check";
 
 /* =========================================================
-   CONFIGURAÇÃO DO AMBIENTE LOCAL
+   INNIGER - FIREBASE ADMIN SDK
+
+   Ambiente local (emulador): o projeto precisa ser
+   `demo-*` (o prefixo garante que nenhum recurso real seja
+   acessado) e os emuladores de Auth e Firestore precisam
+   apontar para a máquina local.
+
+   Produção: credenciais e projeto vêm do próprio Cloud
+   Functions (Application Default Credentials).
 ========================================================= */
 
-const PROJETO_LOCAL = "demo-inniger";
+const PROJETO_LOCAL_PADRAO = "demo-inniger";
+const HOSTS_LOCAIS = /^(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}$/;
 
-const HOSTS_AUTH_PERMITIDOS = new Set([
-  "127.0.0.1:9099",
-  "localhost:9099",
-  "[::1]:9099",
-]);
-
-const HOSTS_FIRESTORE_PERMITIDOS = new Set([
-  "127.0.0.1:8080",
-  "localhost:8080",
-  "[::1]:8080",
-]);
-
-/* =========================================================
-   IDENTIFICAÇÃO DO AMBIENTE
-========================================================= */
-
-const projetoGoogleCloud = process.env.GCLOUD_PROJECT;
-
-const projetoGoogleCloudAlternativo =
-  process.env.GOOGLE_CLOUD_PROJECT;
-
+const projeto = process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT;
 const hostAuth = process.env.FIREBASE_AUTH_EMULATOR_HOST;
-
 const hostFirestore = process.env.FIRESTORE_EMULATOR_HOST;
-
-const functionsEmulator =
-  process.env.FUNCTIONS_EMULATOR === "true";
+const functionsEmulator = process.env.FUNCTIONS_EMULATOR === "true";
 
 const ambienteLocal =
   functionsEmulator ||
-  projetoGoogleCloud === PROJETO_LOCAL ||
-  projetoGoogleCloudAlternativo === PROJETO_LOCAL ||
   hostAuth !== undefined ||
-  hostFirestore !== undefined;
+  hostFirestore !== undefined ||
+  (projeto?.startsWith("demo-") ?? false);
 
-/* =========================================================
-   VALIDAÇÃO DO AMBIENTE LOCAL
-========================================================= */
-
-function validarAmbienteLocal(): void {
-  if (!ambienteLocal) {
-    return;
+function validarAmbienteLocal(): string | null {
+  if (!ambienteLocal) return null;
+  const projetoLocal = projeto ?? PROJETO_LOCAL_PADRAO;
+  if (!projetoLocal.startsWith("demo-")) {
+    throw new Error(`Firebase Admin: emuladores detectados com o projeto "${projetoLocal}". Use um projeto demo-* (ex.: ${PROJETO_LOCAL_PADRAO}) para nunca acessar dados reais.`);
   }
-
-  /*
-   * O Functions Emulator pode utilizar variáveis
-   * semelhantes às do ambiente de produção.
-   *
-   * Fora do Functions Emulator, essas configurações
-   * continuam sendo bloqueadas.
-   */
-
-  if (
-    !functionsEmulator &&
-    (
-      process.env.NODE_ENV === "production" ||
-      process.env.K_SERVICE
-    )
-  ) {
-    throw new Error(
-      "Firebase Admin: configuração local detectada em ambiente de produção.",
-    );
+  if (!hostFirestore || !HOSTS_LOCAIS.test(hostFirestore)) {
+    throw new Error("Firebase Admin: FIRESTORE_EMULATOR_HOST ausente ou não local. Inicie com `firebase emulators:start`.");
   }
-
-  /*
-   * Mesmo dentro do Functions Emulator, somente
-   * o projeto local autorizado pode ser utilizado.
-   */
-
-  if (projetoGoogleCloud !== PROJETO_LOCAL) {
-    throw new Error(
-      "Firebase Admin: projeto local inválido em GCLOUD_PROJECT.",
-    );
+  if (hostAuth !== undefined && !HOSTS_LOCAIS.test(hostAuth)) {
+    throw new Error("Firebase Admin: FIREBASE_AUTH_EMULATOR_HOST precisa apontar para a máquina local.");
   }
-
-  /*
-   * Impede conflitos entre os identificadores
-   * de projeto do Google Cloud.
-   */
-
-  if (
-    projetoGoogleCloudAlternativo !== undefined &&
-    projetoGoogleCloudAlternativo !== PROJETO_LOCAL
-  ) {
-    throw new Error(
-      "Firebase Admin: conflito entre os identificadores de projeto.",
-    );
-  }
-
-  /*
-   * Impede a utilização de servidores externos
-   * como emuladores de autenticação.
-   */
-
-  if (
-    !hostAuth ||
-    !HOSTS_AUTH_PERMITIDOS.has(hostAuth)
-  ) {
-    throw new Error(
-      "Firebase Admin: emulador de autenticação inválido ou ausente.",
-    );
-  }
-
-  /*
-   * Impede a utilização de servidores externos
-   * como emuladores do Firestore.
-   */
-
-  if (
-    !hostFirestore ||
-    !HOSTS_FIRESTORE_PERMITIDOS.has(hostFirestore)
-  ) {
-    throw new Error(
-      "Firebase Admin: emulador Firestore inválido ou ausente.",
-    );
-  }
+  return projetoLocal;
 }
 
-/* =========================================================
-   INICIALIZAÇÃO DO FIREBASE ADMIN
-========================================================= */
+const projetoLocal = validarAmbienteLocal();
 
-validarAmbienteLocal();
-
-const aplicativoPadraoExistente = getApps().some(
-  (app) => app.name === "[DEFAULT]",
-);
-
-const adminApp = aplicativoPadraoExistente
+const adminApp = getApps().some((app) => app.name === "[DEFAULT]")
   ? getApp()
-  : ambienteLocal
-    ? initializeApp({
-        projectId: PROJETO_LOCAL,
-      })
+  : projetoLocal
+    ? initializeApp({ projectId: projetoLocal, storageBucket: `${projetoLocal}.appspot.com` })
     : initializeApp();
 
-/* =========================================================
-   VALIDAÇÃO DO PROJETO INICIALIZADO
-========================================================= */
-
-if (
-  ambienteLocal &&
-  adminApp.options.projectId !== PROJETO_LOCAL
-) {
-  throw new Error(
-    "Firebase Admin: o aplicativo inicializado não corresponde ao projeto local autorizado.",
-  );
+if (projetoLocal && adminApp.options.projectId !== projetoLocal) {
+  throw new Error("Firebase Admin: o aplicativo inicializado não corresponde ao projeto local autorizado.");
 }
 
-/* =========================================================
-   FIREBASE AUTHENTICATION
-========================================================= */
-
 const adminAuth = getAuth(adminApp);
-
-/* =========================================================
-   CLOUD FIRESTORE
-========================================================= */
-
 const adminDb = getFirestore(adminApp);
-
-/* =========================================================
-   CLOUD STORAGE
-========================================================= */
-
+adminDb.settings({ ignoreUndefinedProperties: true });
 const adminStorage = getStorage(adminApp);
-
-/* =========================================================
-   FIREBASE APP CHECK
-========================================================= */
-
 const adminAppCheck = getAppCheck(adminApp);
 
-/* =========================================================
-   EXPORTAÇÕES
-========================================================= */
-
-export {
-  adminApp,
-  adminAuth,
-  adminDb,
-  adminStorage,
-  adminAppCheck,
-};
+export { adminApp, adminAuth, adminDb, adminStorage, adminAppCheck };

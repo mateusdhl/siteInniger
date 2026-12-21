@@ -1,34 +1,45 @@
 rules_version = '2';
 
-service firebase.storage {
+/* =========================================================
+   INNIGER - REGRAS DO CLOUD STORAGE
 
+   - Imagens públicas da vitrine: produtos/, categorias/, banners/
+   - Upload somente por administradores ativos com permissão
+     de mídia, apenas imagens (JPEG, PNG, WebP, AVIF) até 5 MB.
+   - Todo o resto é negado.
+========================================================= */
+
+service firebase.storage {
   match /b/{bucket}/o {
 
-    // =====================================================
-    // INNIGER - REGRAS DE SEGURANÇA DO STORAGE
-    // =====================================================
-
-    // Política padrão:
-    // Negar qualquer acesso direto pelo cliente.
-    //
-    // As operações autorizadas serão realizadas
-    // pelo backend utilizando o Firebase Admin SDK.
-    //
-    // O backend será responsável por:
-    // - Autenticação;
-    // - Autorização;
-    // - Validação dos arquivos;
-    // - Controle de permissões;
-    // - Registros de auditoria.
-
-    match /{allPaths=**} {
-
-      allow read: if false;
-
-      allow write: if false;
-
+    function adminDeMidia() {
+      return request.auth != null
+        && request.auth.token.get('admin', false) == true
+        && request.auth.token.email_verified == true
+        && firestore.exists(/databases/(default)/documents/administradores/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/administradores/$(request.auth.uid)).data.status == 'ativo'
+        && (
+          request.auth.token.get('cargo', '') == 'super_admin'
+          || 'midias:enviar' in firestore.get(/databases/(default)/documents/administradores/$(request.auth.uid)).data.permissoes
+        );
     }
 
-  }
+    function imagemValida() {
+      return request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|avif)');
+    }
 
+    match /{pasta}/{entidade}/{arquivo} {
+      allow read: if pasta in ['produtos', 'categorias', 'banners'];
+      allow create, update: if pasta in ['produtos', 'categorias', 'banners']
+        && adminDeMidia()
+        && imagemValida()
+        && arquivo.matches('^[A-Za-z0-9._-]{1,120}$');
+      allow delete: if pasta in ['produtos', 'categorias', 'banners'] && adminDeMidia();
+    }
+
+    match /{todos=**} {
+      allow read, write: if false;
+    }
+  }
 }

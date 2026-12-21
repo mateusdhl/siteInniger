@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { adminDb } from "../config/firebaseAdmin";
 import { emEmulador, ErroConfiguracao } from "../config/ambiente";
-import { obterPermissoesEfetivas, cargoValido } from "../config/permissoes";
+import { obterPermissoesEfetivas, cargoValido, TODAS_PERMISSOES } from "../config/permissoes";
 import type { CargoAdministrativo, Permissao } from "../types/autenticacao";
 import { obterUidProprietario, origensCors } from "./proprietario";
 
@@ -154,7 +154,7 @@ export async function carregarAdministrador(requisicao: CallableRequest<unknown>
   if (!usuario.emailVerificado) falhar("permission-denied", "Confirme seu e-mail para acessar o painel.");
 
   const emCache = cacheAdmin.get(usuario.uid);
-  if (emCache && emCache.expira > Date.now() && emCache.admin) return emCache.admin;
+  if (emCache && emCache.expira > Date.now() && emCache.admin && emCache.admin.cargo === token?.cargo) return emCache.admin;
 
   const doc = await adminDb.collection("administradores").doc(usuario.uid).get();
   const registro = doc.data();
@@ -168,7 +168,8 @@ export async function carregarAdministrador(requisicao: CallableRequest<unknown>
   if (cargo === "super_admin" && !proprietario) {
     falhar("permission-denied", "Cargo de proprietário inválido para esta conta.");
   }
-  const permissoes = new Set(obterPermissoesEfetivas(cargo, registro?.permissoes));
+  // O proprietário (UID configurado) tem todas as permissões, inclusive as criadas depois do seu cadastro.
+  const permissoes = new Set(proprietario ? TODAS_PERMISSOES : obterPermissoesEfetivas(cargo, registro?.permissoes));
   const admin: Administrador = { ...usuario, cargo, permissoes, proprietario };
   cacheAdmin.set(usuario.uid, { expira: Date.now() + 30_000, admin });
   return admin;

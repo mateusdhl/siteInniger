@@ -1,183 +1,181 @@
-
 rules_version = '2';
 
+/* =========================================================
+   INNIGER - REGRAS DO CLOUD FIRESTORE
+
+   Princípios:
+   - Negar por padrão.
+   - Escritas de negócio (pedidos, preços, estoque, cupons,
+     perfis, endereços) somente pelo backend (Admin SDK).
+   - Leituras administrativas exigem permissão registrada em
+     administradores/{uid} (mesma fonte usada pelo backend).
+   - Cliente lê apenas os próprios dados.
+   Testes: functions/test/regras.test.ts
+========================================================= */
+
 service cloud.firestore {
-
   match /databases/{database}/documents {
-
-    /* =====================================================
-       FUNÇÕES DE SEGURANÇA
-    ===================================================== */
 
     function autenticado() {
       return request.auth != null;
     }
 
-    function emailVerificado() {
+    function eu(uid) {
+      return autenticado() && request.auth.uid == uid;
+    }
+
+    function contaCompleta() {
+      return autenticado() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function registroAdmin() {
+      return get(/databases/$(database)/documents/administradores/$(request.auth.uid)).data;
+    }
+
+    // Permissão administrativa: claim + e-mail verificado + registro ativo com a permissão.
+    function permite(permissao) {
       return autenticado()
-        && request.auth.token.email_verified == true;
+        && request.auth.token.get('admin', false) == true
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/administradores/$(request.auth.uid))
+        && registroAdmin().status == 'ativo'
+        && registroAdmin().cargo == request.auth.token.get('cargo', '')
+        && (registroAdmin().cargo == 'super_admin' || permissao in registroAdmin().permissoes);
     }
 
-    function administrador() {
-      return emailVerificado()
-        && request.auth.token.get('admin', false) == true;
-    }
+    /* ---------------- VITRINE PÚBLICA ---------------- */
 
-    function auditor() {
-      return administrador()
-        && request.auth.token.get('auditor', false) == true;
-    }
-
-    function proprietario(usuarioId) {
-      return autenticado()
-        && request.auth.uid == usuarioId;
-    }
-
-    /* =====================================================
-       PRODUTOS INTERNOS
-
-       Contém custos, fornecedores, estoque interno
-       e informações administrativas.
-    ===================================================== */
-
-    match /produtos/{produtoId} {
-
-      allow read: if administrador();
-
-      // Escritas serão realizadas pelo backend seguro.
-      allow create, update, delete: if false;
-    }
-
-    /* =====================================================
-       CATÁLOGO PÚBLICO
-
-       Somente informações destinadas à loja.
-    ===================================================== */
-
+    // Somente produtos publicados existem em `catalogo` (projeção do backend).
     match /catalogo/{produtoId} {
-
-      allow read: if resource.data.publicado == true
-        || administrador();
-
-      allow create, update, delete: if false;
+      allow get, list: if true;
+      allow write: if false;
     }
 
-    /* =====================================================
-       CLIENTES
-    ===================================================== */
-
-    match /clientes/{usuarioId} {
-
-      allow read: if administrador()
-        || (
-          proprietario(usuarioId)
-          && emailVerificado()
-        );
-
-      allow create, update, delete: if false;
+    match /catalogoIndice/{parte} {
+      allow get, list: if true;
+      allow write: if false;
     }
 
-    /* =====================================================
-       ADMINISTRADORES
-    ===================================================== */
-
-    match /administradores/{usuarioId} {
-
-      allow read: if administrador()
-        && proprietario(usuarioId);
-
-      allow create, update, delete: if false;
+    match /publico/{documento} {
+      allow get: if true;
+      allow write: if false;
     }
 
-    /* =====================================================
-       PEDIDOS
-    ===================================================== */
+    match /categorias/{categoriaId} {
+      allow get, list: if true;
+      allow write: if false;
+    }
+
+    match /avaliacoes/{avaliacaoId} {
+      allow get, list: if resource.data.status == 'aprovada'
+        || eu(resource.data.usuarioId)
+        || permite('avaliacoes:moderar');
+      allow write: if false;
+    }
+
+    /* ---------------- CLIENTE ---------------- */
+
+    match /clientes/{uid} {
+      allow get: if eu(uid) || permite('clientes:visualizar');
+      allow list: if permite('clientes:visualizar');
+      allow write: if false;
+
+      match /enderecos/{enderecoId} {
+        allow read: if eu(uid);
+        allow write: if false;
+      }
+
+      // Favoritos: escrita direta pelo cliente (sem custo de função).
+      match /favoritos/{produtoId} {
+        allow read: if eu(uid) && contaCompleta();
+        allow create: if eu(uid) && contaCompleta()
+          && request.resource.data.keys().hasOnly(['adicionadoEm'])
+          && request.resource.data.adicionadoEm == request.time
+          && produtoId.size() <= 128;
+        allow delete: if eu(uid) && contaCompleta();
+        allow update: if false;
+      }
+
+      // Carrinho sincronizado entre dispositivos (preços sempre recalculados no backend).
+      match /carrinho/{documento} {
+        allow read: if eu(uid);
+        allow write: if eu(uid)
+          && documento == 'atual'
+          && request.resource.data.keys().hasOnly(['itens', 'atualizadoEm'])
+          && request.resource.data.itens is list
+          && request.resource.data.itens.size() <= 30
+          && request.resource.data.atualizadoEm == request.time;
+        allow delete: if eu(uid);
+      }
+    }
 
     match /pedidos/{pedidoId} {
-
-      allow read: if administrador()
-        || (
-          emailVerificado()
-          && proprietario(resource.data.usuarioId)
-        );
-
-      allow create, update, delete: if false;
+      allow get: if (autenticado() && resource.data.usuarioId == request.auth.uid)
+        || permite('pedidos:visualizar');
+      // A consulta do cliente deve filtrar por usuarioId == uid.
+      allow list: if (autenticado() && resource.data.usuarioId == request.auth.uid)
+        || permite('pedidos:visualizar');
+      allow write: if false;
     }
 
-    /* =====================================================
-       PAGAMENTOS
-    ===================================================== */
-
-    match /pagamentos/{pagamentoId} {
-
-      allow read, write: if false;
+    match /chamados/{chamadoId} {
+      allow get, list: if (autenticado() && resource.data.usuarioId == request.auth.uid)
+        || permite('atendimento:visualizar');
+      allow write: if false;
     }
 
-    /* =====================================================
-       LOGS DE AUDITORIA
+    /* ---------------- ADMINISTRAÇÃO (somente leitura) ---------------- */
 
-       Nenhuma operação direta pelo frontend.
-       Consultas serão realizadas pelo backend.
-    ===================================================== */
-
-    match /logsAuditoria/{logId} {
-
-      allow read, write: if false;
+    match /produtos/{produtoId} {
+      allow read: if permite('produtos:visualizar');
+      allow write: if false;
     }
 
-    /* =====================================================
-       LOGS DE SEGURANÇA
-    ===================================================== */
-
-    match /logsSeguranca/{logId} {
-
-      allow read, write: if false;
+    match /movimentacoesEstoque/{id} {
+      allow read: if permite('estoque:visualizar');
+      allow write: if false;
     }
 
-    /* =====================================================
-       LOGS OPERACIONAIS
-    ===================================================== */
-
-    match /logsOperacionais/{logId} {
-
-      allow read, write: if false;
+    match /banners/{id} {
+      allow read: if permite('marketing:visualizar');
+      allow write: if false;
     }
 
-    /* =====================================================
-       EVENTOS ANALÍTICOS BRUTOS
-    ===================================================== */
-
-    match /eventosAnaliticos/{eventoId} {
-
-      allow read, write: if false;
+    match /cupons/{codigo} {
+      allow read: if permite('marketing:visualizar');
+      allow write: if false;
+      match /usos/{uid} {
+        allow read, write: if false;
+      }
     }
 
-    /* =====================================================
-       INDICADORES ANALÍTICOS AGREGADOS
-    ===================================================== */
-
-    match /indicadores/{indicadorId} {
-
-      allow read: if administrador();
-
-      allow create, update, delete: if false;
+    match /indicadores/{id} {
+      allow read: if permite('indicadores:visualizar') || permite('financeiro:visualizar');
+      allow write: if false;
     }
 
-    /* =====================================================
-       CONFIGURAÇÕES INTERNAS
-    ===================================================== */
-
-    match /configuracoes/{configuracaoId} {
-
-      allow read, write: if false;
+    match /administradores/{uid} {
+      allow get: if eu(uid) || permite('administradores:visualizar');
+      allow list: if permite('administradores:visualizar');
+      allow write: if false;
     }
 
-    /* =====================================================
-       NEGAR ACESSO POR PADRÃO
-    ===================================================== */
+    match /notificacoes/{id} {
+      allow read: if permite('configuracoes:visualizar');
+      allow write: if false;
+    }
 
-    match /{document=**} {
+    match /newsletter/{id} {
+      allow read: if permite('marketing:gerenciar');
+      allow write: if false;
+    }
 
+    /* ---------------- SOMENTE BACKEND ---------------- */
+    // configuracoes, pagamentos, eventosPagamento, idempotencia, limitesUso,
+    // reservasSku, reservasSlug, fornecedores, importacoes, logs*,
+    // controleRequisicoes: sem acesso direto pelo navegador.
+
+    match /{documento=**} {
       allow read, write: if false;
     }
   }
