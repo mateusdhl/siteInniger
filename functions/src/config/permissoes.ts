@@ -25,6 +25,7 @@ export const TODAS_PERMISSOES: readonly Permissao[] =
 export const CARGOS_ADMINISTRATIVOS:
   readonly CargoAdministrativo[] = Object.freeze([
     "super_admin",
+    "administrador",
     "gerente",
     "operador",
     "financeiro",

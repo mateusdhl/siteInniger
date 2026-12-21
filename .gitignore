@@ -130,3 +130,7 @@ ui-debug*.log
 inniger-emulator-backup/
 *-emulator-backup/
 *.zip
+
+# Exemplos e valores do emulador (sem segredos)
+!functions/.env.demo-inniger
+!functions/.secret.local.example

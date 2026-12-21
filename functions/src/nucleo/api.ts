@@ -8,6 +8,9 @@ import type { SecretParam } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { z } from "zod";
 
+// Mensagens de validação em português para o usuário final.
+z.config(z.locales.ptBR());
+
 import { adminDb } from "../config/firebaseAdmin";
 import { emEmulador, ErroConfiguracao } from "../config/ambiente";
 import { obterPermissoesEfetivas, cargoValido, TODAS_PERMISSOES } from "../config/permissoes";

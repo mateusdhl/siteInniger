@@ -99,11 +99,12 @@ export const acoesAdmin = {
     limite: [30, 60],
     esquema: z.object({
       id: idDoc.nullable(),
+      novoId: idDoc.nullable().default(null),
       versao: z.number().int().nullable().default(null),
       produto: esquemaProduto,
       estoqueInicial: z.number().int().min(0).max(100000).default(0),
     }),
-    async executar({ id, versao, produto, estoqueInicial }, { admin }) {
+    async executar({ id, novoId, versao, produto, estoqueInicial }, { admin }) {
       if (!id && !admin.permissoes.has(P.PRODUTOS_CRIAR)) falhar("permission-denied", "Você não tem permissão para cadastrar produtos.");
       const custoVisivel = admin.permissoes.has(P.PRECIFICACAO_EDITAR) || admin.permissoes.has(P.PRECIFICACAO_VISUALIZAR);
       if (!custoVisivel && id) {
@@ -111,7 +112,7 @@ export const acoesAdmin = {
         const atual = await adminDb.collection("produtos").doc(id).get();
         produto.custoCentavos = (atual.data()?.custoCentavos as number | null) ?? null;
       }
-      const r = await salvarProduto(id, produto, versao, estoqueInicial, admin.uid);
+      const r = await salvarProduto(id, produto, versao, estoqueInicial, admin.uid, id ? null : novoId);
       await auditar(admin.uid, id ? "PRODUTO_ATUALIZADO" : "PRODUTO_CRIADO", { tipo: "produto", id: r.id }, `Produto ${produto.sku} salvo.`);
       return r;
     },

@@ -207,8 +207,10 @@ export async function salvarProduto(
   versaoEsperada: number | null,
   estoqueInicial: number,
   responsavel: string,
+  novoId: string | null = null,
 ): Promise<{ id: string; versao: number }> {
-  const produtoId = id ?? adminDb.collection("produtos").doc().id;
+  // `novoId` permite ao painel enviar imagens para produtos/{id}/ antes do primeiro salvamento.
+  const produtoId = id ?? novoId ?? adminDb.collection("produtos").doc().id;
   const slug = entrada.slug || gerarSlug(entrada.nome);
   if (!slug) falhar("invalid-argument", "Não foi possível gerar o endereço (slug) do produto.");
 
@@ -235,6 +237,7 @@ export async function salvarProduto(
     const atualDoc = await t.get(refProduto);
     const atual = atualDoc.exists ? (atualDoc.data() as Partial<ProdutoLoja> & Legado) : null;
     if (id && !atual) falhar("not-found", "Produto não encontrado.");
+    if (!id && atual) falhar("already-exists", "Já existe um produto com este identificador.");
     if (atual && versaoEsperada !== null && (atual.versao ?? 1) !== versaoEsperada) {
       falhar("aborted", "Este produto foi alterado por outra pessoa. Recarregue antes de salvar.");
     }

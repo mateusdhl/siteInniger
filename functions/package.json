@@ -15,7 +15,9 @@
     "test": "vitest run test/dominio.test.ts",
     "test:integracao": "firebase emulators:exec --only firestore,auth,storage --project demo-inniger \"vitest run test/integracao\"",
     "test:todos": "npm run test && npm run test:integracao",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "seed": "npm run build && node --env-file=seed/emulador.env lib/scripts/semearEmulador.js",
+    "proprietario": "npm run build && node lib/scripts/criarProprietario.js"
   },
   "engines": {
     "node": "24"
