@@ -136,3 +136,4 @@ inniger-emulator-backup/
 !functions/.env.demo-inniger
 !functions/.secret.local.example
 /.emuladores/
+/.wrangler/

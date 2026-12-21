@@ -7,7 +7,7 @@ import { atualizacaoPagamentoValida, gerarCodigoPedido, transicaoPermitida } fro
 import { obterProvedorPagamento, provedoresAtivos } from "../integracoes/pagamentos/provedores";
 import { ErroProvedorPagamento, type SituacaoPagamentoExterna } from "../integracoes/pagamentos/tipos";
 import { enviarEmail } from "../integracoes/email/email";
-import { emailPedido, type ModeloPedido } from "../integracoes/email/modelos";
+import { emailAdministrativo, emailPedido, type ModeloPedido } from "../integracoes/email/modelos";
 import type { EnderecoEntrega, MetodoPagamento, OpcaoFrete, Pedido, StatusPagamento, StatusPedido } from "../types/loja";
 import { avaliarCupom, calcularLinhas, cotarFrete, lerProdutos, ufPorCep, type ItemSolicitado } from "./carrinho";
 import { obterConfiguracaoLoja } from "./configuracaoLoja";
@@ -60,8 +60,20 @@ export async function notificarPedido(pedidoId: string, modelo: ModeloPedido): P
     if (!doc.exists) return;
     const config = await obterConfiguracaoLoja();
     await enviarEmail(emailPedido(modelo, pedidoId, doc.data() as Pedido, obterConfiguracao().urlLoja, config.mostrarItensNosEmails));
+    if (modelo === "pagamento_aprovado") await alertarEquipe(pedidoId, "Novo pedido pago", "Um pedido foi pago e está pronto para separação.");
   } catch (erro) {
     logger.warn("NOTIFICACAO_PEDIDO_FALHOU", { pedidoId, modelo, erro: String(erro) });
+  }
+}
+
+/** Alerta interno (INNIGER_EMAIL_ADMIN). Sem dados do cliente no corpo: só o código e o link do painel. */
+async function alertarEquipe(pedidoId: string, assunto: string, mensagem: string): Promise<void> {
+  const config = obterConfiguracao();
+  if (!config.email.copiaAdministrativa) return;
+  try {
+    await enviarEmail(emailAdministrativo(config.urlLoja, config.email.copiaAdministrativa, `${assunto} • ${pedidoId}`, mensagem, `${config.urlLoja}/admin/pedidos/${pedidoId}`));
+  } catch (erro) {
+    logger.warn("ALERTA_EQUIPE_FALHOU", { pedidoId, erro: String(erro) });
   }
 }
 
@@ -478,6 +490,7 @@ export async function cancelarPedido(
       historico: FieldValue.arrayUnion(evento("cancelamento_solicitado", "cliente", motivo)),
       atualizadoEm: FieldValue.serverTimestamp(),
     });
+    void alertarEquipe(pedidoId, "Cancelamento solicitado", "O cliente pediu o cancelamento de um pedido já pago. Analise no painel.");
     return { resultado: "solicitado" };
   }
   if (!["pago", "em_separacao"].includes(pedido.status)) {

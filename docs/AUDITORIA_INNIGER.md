@@ -106,7 +106,7 @@ Conclusão: o projeto estava **longe de um e-commerce operável**. A fundação 
 
 ### 3.3 Frontend
 
-- Estilo dividido entre CSS tradicional (`home.css`, 925 linhas) e Tailwind; tokens de cor em `styles/tokens.css`. Mantido e consolidado com Tailwind 4 + tokens.
+- Estilo dividido entre CSS tradicional (`home.css`, 925 linhas) e Tailwind; tokens de cor em `styles/tokens.css`. A loja e o painel passaram a usar folhas próprias (`src/loja/loja.css`, `src/painel/painel.css`) com a mesma paleta; Tailwind continua nas telas de autenticação existentes.
 - O rodapé e o cabeçalho usavam o texto "inniger" e o símbolo ✳ em vez da **logo oficial** `public/inniger-logo.png`. Corrigido: logo oficial usada sem alteração.
 - `index.html`: dois `meta viewport`, favicon inexistente (`/favicon.svg`), título `projetos`, Google Fonts sem `preconnect`. Corrigido.
 - Componentes de autenticação muito extensos (ex.: botão com 356 linhas), mas funcionais. Mantidos.

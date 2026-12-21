@@ -1,0 +1,15 @@
+# Inniger — conteúdo adulto (18+). Páginas privadas não devem ser indexadas.
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /minha-conta
+Disallow: /checkout
+Disallow: /carrinho
+Disallow: /pedido/
+Disallow: /login
+Disallow: /cadastro
+Disallow: /recuperar-senha
+Disallow: /verificar-email
+Disallow: /busca
+
+Sitemap: https://innigersexshop.com.br/sitemap.xml

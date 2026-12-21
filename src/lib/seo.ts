@@ -37,7 +37,7 @@ export function useSeo({ titulo, descricao, caminho, imagem, tipo = "website", j
     meta("property", "og:description", desc.slice(0, 200));
     meta("property", "og:type", tipo);
     meta("property", "og:url", url);
-    meta("property", "og:image", imagem ?? `${ambiente.urlSite}/inniger-logo.png`);
+    meta("property", "og:image", imagem ?? `${ambiente.urlSite}/og-inniger.jpg`);
     let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) {
       canonical = document.createElement("link");
@@ -45,8 +45,9 @@ export function useSeo({ titulo, descricao, caminho, imagem, tipo = "website", j
       document.head.appendChild(canonical);
     }
     canonical.href = url;
-    const anterior = document.getElementById("jsonld-pagina");
-    anterior?.remove();
+    document.getElementById("jsonld-pagina")?.remove();
+    // JSON-LD injetado na borda (Cloudflare) para buscadores: a SPA assume a partir daqui.
+    document.head.querySelectorAll('script[data-seo="borda"]').forEach((s) => s.remove());
     if (ld) {
       const script = document.createElement("script");
       script.type = "application/ld+json";

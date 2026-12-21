@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "inniger-32ce2"
+    "default": "inniger-32ce2",
+    "emulador": "demo-inniger"
   }
 }
