@@ -11,6 +11,29 @@ import {
 
 const PROJETO_LOCAL = "demo-inniger";
 
+/*
+ * Modo produção (manual, pelo proprietário, com credenciais próprias):
+ *
+ *   GOOGLE_CLOUD_PROJECT=inniger-32ce2 node lib/scripts/cadastrarFornecedorMiess.js \
+ *     --producao inniger-32ce2            (simulação: nada é gravado)
+ *   ... --producao inniger-32ce2 --confirmar   (grava)
+ *
+ * Sem --producao, o script só roda contra o emulador local.
+ */
+
+function argumento(nome: string): string | null {
+  const i = process.argv.indexOf(`--${nome}`);
+  return i >= 0 ? process.argv[i + 1] ?? null : null;
+}
+
+const PROJETO_PRODUCAO = argumento("producao")?.trim() || null;
+
+const MODO_PRODUCAO = PROJETO_PRODUCAO !== null;
+
+const CONFIRMADO = process.argv.includes("--confirmar");
+
+const PROJETO = PROJETO_PRODUCAO ?? PROJETO_LOCAL;
+
 const FORNECEDOR_ID = "miess";
 
 const ADAPTADOR_ID = "miess-v1";
@@ -26,7 +49,41 @@ const DOMINIOS_PERMITIDOS = [
    SEGURANÇA DO AMBIENTE
 ========================================================= */
 
+function validarAmbienteProducao(): void {
+  if (
+    !PROJETO_PRODUCAO ||
+    !/^[a-z0-9-]{6,30}$/.test(PROJETO_PRODUCAO) ||
+    PROJETO_PRODUCAO.startsWith("demo-")
+  ) {
+    throw new Error("Informe --producao <id-do-projeto> válido.");
+  }
+
+  const projetoAmbiente =
+    process.env.GOOGLE_CLOUD_PROJECT ?? process.env.GCLOUD_PROJECT;
+
+  if (projetoAmbiente !== PROJETO_PRODUCAO) {
+    throw new Error(
+      "GOOGLE_CLOUD_PROJECT deve ser igual ao valor de --producao.",
+    );
+  }
+
+  if (
+    process.env.FIRESTORE_EMULATOR_HOST ||
+    process.env.FIREBASE_AUTH_EMULATOR_HOST
+  ) {
+    throw new Error(
+      "Remova as variáveis de emulador para usar o modo produção.",
+    );
+  }
+}
+
 function validarAmbiente(): void {
+  if (MODO_PRODUCAO) {
+    validarAmbienteProducao();
+
+    return;
+  }
+
   if (
     process.env.NODE_ENV === "production" ||
     process.env.K_SERVICE ||
@@ -286,7 +343,9 @@ function construirFornecedor(): Fornecedor {
     ===================================================== */
 
     observacoesInternas:
-      "Fornecedor cadastrado exclusivamente para testes locais de integração.",
+      MODO_PRODUCAO
+        ? "Fornecedor cadastrado pelo proprietário para importação por URL. Imagens e descrições dependem de autorização comercial."
+        : "Fornecedor cadastrado exclusivamente para testes locais de integração.",
 
     criadoPor: RESPONSAVEL,
 
@@ -305,6 +364,16 @@ function construirFornecedor(): Fornecedor {
 async function cadastrarFornecedorMiess(): Promise<void> {
   validarAmbiente();
 
+  console.info(`[Inniger] Projeto: ${PROJETO}`);
+
+  if (MODO_PRODUCAO && !CONFIRMADO) {
+    console.info(
+      "[Inniger] Simulação: nada foi alterado. Repita com --confirmar para cadastrar o fornecedor Miess.",
+    );
+
+    return;
+  }
+
   /*
    * A inicialização do Firebase Admin acontece somente
    * depois da validação do ambiente.
@@ -321,7 +390,8 @@ async function cadastrarFornecedorMiess(): Promise<void> {
   } = await import("../services/auditoriaService.js");
 
   if (
-    adminApp.options.projectId !== PROJETO_LOCAL
+    adminApp.options.projectId !== PROJETO &&
+    !(MODO_PRODUCAO && adminApp.options.projectId === undefined)
   ) {
     throw new Error(
       "Firebase Admin conectado a um projeto não autorizado.",
@@ -400,7 +470,9 @@ async function cadastrarFornecedorMiess(): Promise<void> {
             origem: "backend",
 
             descricao:
-              "Cadastro inicial do fornecedor Miess no ambiente local.",
+              MODO_PRODUCAO
+                ? "Cadastro inicial do fornecedor Miess em produção."
+                : "Cadastro inicial do fornecedor Miess no ambiente local.",
 
             ator: {
               uid: null,
@@ -444,9 +516,9 @@ async function cadastrarFornecedorMiess(): Promise<void> {
             },
 
             metadados: {
-              projeto: PROJETO_LOCAL,
+              projeto: PROJETO,
 
-              ambienteLocal: true,
+              ambienteLocal: !MODO_PRODUCAO,
 
               operacao:
                 "CADASTRO_INICIAL_FORNECEDOR",
@@ -479,7 +551,7 @@ async function cadastrarFornecedorMiess(): Promise<void> {
   );
 
   console.info({
-    projeto: PROJETO_LOCAL,
+    projeto: PROJETO,
 
     colecao: "fornecedores",
 

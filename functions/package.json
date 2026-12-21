@@ -17,7 +17,8 @@
     "test:todos": "npm run test && npm run test:integracao",
     "typecheck": "tsc --noEmit",
     "seed": "npm run build && node --env-file=seed/emulador.env lib/scripts/semearEmulador.js",
-    "proprietario": "npm run build && node lib/scripts/criarProprietario.js"
+    "proprietario": "npm run build && node lib/scripts/criarProprietario.js",
+    "fornecedor:miess": "npm run build && node lib/scripts/cadastrarFornecedorMiess.js"
   },
   "engines": {
     "node": "24"
