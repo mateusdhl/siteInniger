@@ -260,9 +260,11 @@ export default function AuthProvider({
         );
       }
 
-      /* USUÁRIO NÃO AUTENTICADO */
+      /* USUÁRIO NÃO AUTENTICADO
+         Sessões anônimas (compra como visitante) não são
+         contas: a interface as trata como não autenticadas. */
 
-      if (!usuarioFirebase) {
+      if (!usuarioFirebase || usuarioFirebase.isAnonymous) {
         usuarioValidadoRef.current = null;
 
         sessaoBloqueadaRef.current = false;

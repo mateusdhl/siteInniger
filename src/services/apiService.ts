@@ -433,8 +433,7 @@ async function obterTokenAppCheck(
 ): Promise<string> {
   /* Simulação exclusiva do ambiente local. */
   const simulacaoLocalPermitida =
-    import.meta.env.DEV === true &&
-    import.meta.env.PROD === false &&
+    (import.meta.env.DEV === true || import.meta.env.MODE === "e2e") &&
     configuracaoAplicacao.usarEmuladores === true &&
     configuracaoAplicacao.projectId === "demo-inniger" &&
     configuracaoAplicacao.apiBaseUrl.replace(/\/+$/, "") ===

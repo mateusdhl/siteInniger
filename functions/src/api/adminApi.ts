@@ -607,7 +607,7 @@ export const acoesAdmin = {
       const atual = await ref.get();
       const versao = ((atual.data()?.versaoPermissoes as number | undefined) ?? 0) + 1;
       await ref.set({
-        nome: dados.nome, email: dados.email, cargo, permissoes, status: dados.status, versaoPermissoes: versao,
+        uid: usuario.uid, nome: dados.nome, email: dados.email, cargo, permissoes, status: dados.status, versaoPermissoes: versao,
         atualizadoEm: FieldValue.serverTimestamp(), atualizadoPor: admin.uid,
         ...(atual.exists ? {} : { criadoEm: FieldValue.serverTimestamp(), criadoPor: admin.uid }),
       }, { merge: true });

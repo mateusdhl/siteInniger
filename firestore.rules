@@ -150,7 +150,7 @@ service cloud.firestore {
     }
 
     match /indicadores/{id} {
-      allow read: if permite('indicadores:visualizar') || permite('financeiro:visualizar');
+      allow read: if permite('dashboard:visualizar') || permite('financeiro:visualizar');
       allow write: if false;
     }
 

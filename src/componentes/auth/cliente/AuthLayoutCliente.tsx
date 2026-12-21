@@ -73,7 +73,7 @@ export default function AuthLayoutCliente({
         {/* IMAGEM DE FUNDO */}
 
         <img
-          src="/login-img.png"
+          src="/login-img.webp"
 
           alt=""
 

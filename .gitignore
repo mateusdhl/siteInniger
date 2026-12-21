@@ -37,6 +37,7 @@ dist-ssr/
 !.env.example
 !.env.development.example
 !.env.production.example
+!.env.e2e
 *.local
 
 # =========================================================
@@ -134,3 +135,4 @@ inniger-emulator-backup/
 # Exemplos e valores do emulador (sem segredos)
 !functions/.env.demo-inniger
 !functions/.secret.local.example
+/.emuladores/

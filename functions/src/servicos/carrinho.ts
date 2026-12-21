@@ -32,6 +32,7 @@ export interface ProblemaItem {
 }
 
 export interface LinhaCalculada extends ItemPedido {
+  slug: string;
   categoriaIds: string[];
   precoOriginalCentavos: number | null;
   disponivel: number;
@@ -96,6 +97,7 @@ export function calcularLinhas(
       variacaoId: variacao?.id ?? null,
       sku: variacao?.sku ?? produto.sku,
       nome: produto.nome,
+      slug: produto.slug,
       variacaoNome: variacao?.nome ?? null,
       imagem: produto.imagens[0]?.url ?? null,
       quantidade,

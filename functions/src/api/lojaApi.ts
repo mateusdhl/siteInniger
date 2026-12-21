@@ -158,6 +158,39 @@ export const acoesLoja = {
     },
   }),
 
+  /** Acompanhamento sem login: código do pedido + e-mail usado na compra. */
+  acompanharPedido: acao({
+    limite: [10, 600],
+    limitePersistente: true,
+    esquema: z.object({
+      codigo: z.string().trim().toUpperCase().regex(/^INN-[A-Z0-9]{6,12}$/, "Código de pedido inválido"),
+      email: z.string().trim().toLowerCase().email().max(160),
+    }),
+    async executar({ codigo, email }) {
+      const doc = await adminDb.collection("pedidos").doc(codigo).get();
+      const pedido = doc.data() as Pedido | undefined;
+      // Mesma resposta para "não existe" e "e-mail diferente" (evita enumeração).
+      if (!pedido || pedido.cliente.email.toLowerCase() !== email) falhar("not-found", "Não encontramos um pedido com esses dados.");
+      return {
+        codigo: pedido.codigo,
+        status: pedido.status,
+        statusPagamento: pedido.pagamento.status,
+        criadoEm: pedido.criadoEm.toDate().toISOString(),
+        itens: pedido.itens.map((i) => ({ nome: i.nome, variacaoNome: i.variacaoNome, quantidade: i.quantidade, totalCentavos: i.totalCentavos })),
+        valores: pedido.valores,
+        frete: { nome: pedido.frete.nome, prazoMinDias: pedido.frete.prazoMinDias, prazoMaxDias: pedido.frete.prazoMaxDias },
+        envio: {
+          codigoRastreio: pedido.envio.codigoRastreio,
+          transportadora: pedido.envio.transportadora,
+          urlRastreio: pedido.envio.urlRastreio,
+          enviadoEm: pedido.envio.enviadoEm?.toDate().toISOString() ?? null,
+          entregueEm: pedido.envio.entregueEm?.toDate().toISOString() ?? null,
+        },
+        historico: pedido.historico.map((h) => ({ status: h.status, em: h.em.toDate().toISOString() })),
+      };
+    },
+  }),
+
   newsletter: acao({
     esquema: z.object({ email: z.string().trim().toLowerCase().email().max(160), consentimento: z.literal(true) }),
     limite: [3, 3600],

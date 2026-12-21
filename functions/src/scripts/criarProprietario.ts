@@ -60,7 +60,7 @@ async function principal(): Promise<void> {
   const atual = await ref.get();
   const versao = ((atual.data()?.versaoPermissoes as number | undefined) ?? 0) + 1;
   await ref.set({
-    nome, email, cargo: "super_admin", status: "ativo", permissoes: [...TODAS_PERMISSOES], versaoPermissoes: versao,
+    uid: usuario.uid, nome, email, cargo: "super_admin", status: "ativo", permissoes: [...TODAS_PERMISSOES], versaoPermissoes: versao,
     atualizadoEm: FieldValue.serverTimestamp(),
     ...(atual.exists ? {} : { criadoEm: FieldValue.serverTimestamp() }),
   }, { merge: true });

@@ -8,6 +8,7 @@ import {
   Link,
   Navigate,
   useNavigate,
+  useLocation,
 } from "react-router-dom";
 
 import { ArrowRight } from "lucide-react";
@@ -45,6 +46,11 @@ export default function LoginCliente() {
   ======================================================= */
 
   const navigate = useNavigate();
+
+  /* Destino após o login (somente caminhos internos). */
+  const localizacao = useLocation() as { state?: { voltar?: unknown } };
+  const voltar = localizacao.state?.voltar;
+  const destino = typeof voltar === "string" && voltar.startsWith("/") && !voltar.startsWith("//") ? voltar : "/minha-conta";
 
   /* =======================================================
      CONTEXTO DE AUTENTICAÇÃO
@@ -189,7 +195,7 @@ export default function LoginCliente() {
 
       /* LOGIN CONCLUÍDO */
 
-      navigate("/", {
+      navigate(destino, {
         replace: true,
       });
     } catch (erro: unknown) {
@@ -225,7 +231,7 @@ export default function LoginCliente() {
     ) {
       return (
         <Navigate
-          to="/"
+          to={destino}
           replace
         />
       );

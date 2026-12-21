@@ -48,7 +48,7 @@ async function principal(): Promise<void> {
   await garantirUsuario(UID_PROPRIETARIO, "proprietario@example.com", "Proprietária Demo");
   await adminAuth.setCustomUserClaims(UID_PROPRIETARIO, { admin: true, cargo: "super_admin", versaoPermissoes: 1 });
   await adminDb.collection("administradores").doc(UID_PROPRIETARIO).set({
-    nome: "Proprietária Demo", email: "proprietario@example.com", cargo: "super_admin", status: "ativo",
+    uid: UID_PROPRIETARIO, nome: "Proprietária Demo", email: "proprietario@example.com", cargo: "super_admin", status: "ativo",
     permissoes: [...TODAS_PERMISSOES], versaoPermissoes: 1, criadoEm: FieldValue.serverTimestamp(),
   });
 
@@ -56,7 +56,7 @@ async function principal(): Promise<void> {
   await adminAuth.setCustomUserClaims("operador-local", { admin: true, cargo: "operador", versaoPermissoes: 1 });
   const { obterPermissoesCargo } = await import("../config/permissoes.js");
   await adminDb.collection("administradores").doc("operador-local").set({
-    nome: "Operador Demo", email: "operador@example.com", cargo: "operador", status: "ativo",
+    uid: "operador-local", nome: "Operador Demo", email: "operador@example.com", cargo: "operador", status: "ativo",
     permissoes: obterPermissoesCargo("operador"), versaoPermissoes: 1, criadoEm: FieldValue.serverTimestamp(),
   });
 
@@ -71,6 +71,16 @@ async function principal(): Promise<void> {
   await adminDb.collection("configuracoes").doc("loja").set({
     ...CONFIGURACAO_PADRAO,
     loja: { ...CONFIGURACAO_PADRAO.loja, emailAtendimento: "atendimento@example.com", whatsapp: "5511999990000" },
+    // Faixas DEMONSTRATIVAS (valores fictícios). Em produção, cadastre as suas em Painel > Configurações > Frete.
+    frete: {
+      ...CONFIGURACAO_PADRAO.frete,
+      freteGratisAcimaCentavos: 29900,
+      faixas: [
+        { id: "sudeste", nome: "Entrega econômica", transportadora: "Correios", ufs: ["SP", "RJ", "MG", "ES"], cepInicio: null, cepFim: null, valorCentavos: 1890, pesoBaseGramas: 1000, valorKgAdicionalCentavos: 400, prazoMinDias: 3, prazoMaxDias: 7, ativo: true },
+        { id: "sudeste-expressa", nome: "Entrega expressa", transportadora: "Correios", ufs: ["SP", "RJ", "MG", "ES"], cepInicio: null, cepFim: null, valorCentavos: 3290, pesoBaseGramas: 1000, valorKgAdicionalCentavos: 700, prazoMinDias: 1, prazoMaxDias: 3, ativo: true },
+        { id: "brasil", nome: "Entrega econômica", transportadora: "Correios", ufs: [], cepInicio: null, cepFim: null, valorCentavos: 2990, pesoBaseGramas: 1000, valorKgAdicionalCentavos: 600, prazoMinDias: 6, prazoMaxDias: 14, ativo: true },
+      ],
+    },
   });
 
   /* ---------- categorias ---------- */
