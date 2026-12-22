@@ -15,6 +15,8 @@ import { reconstruirIndiceCatalogo, reconstruirVitrine, sincronizarProdutoPublic
 import { invalidarCacheConfiguracao, mesclarConfiguracao } from "../servicos/configuracaoLoja";
 import { aplicarPagamento, atualizarStatusPedido, cancelarPedido, chaveDia, gerarCobranca, processarSituacaoExterna, reembolsarPedido } from "../servicos/pedidos";
 import { alterarPublicacao, converterLegadoParaFormulario, esquemaProduto, movimentarEstoque, salvarProduto } from "../servicos/produtosAdmin";
+import { compararComSite, consultarSiteMiess, extrairSlugMiess } from "../servicos/conferenciaSite";
+import { estoqueDisponivel } from "../dominio/precos";
 import { registrarAuditoria, criarContextoAuditoria } from "../services/auditoriaService";
 import type { Pedido, ProdutoLoja } from "../types/loja";
 
@@ -82,6 +84,7 @@ export const acoesAdmin = {
             ...dados,
             promocaoInicio: dados.promocaoInicio?.toDate().toISOString() ?? null,
             promocaoFim: dados.promocaoFim?.toDate().toISOString() ?? null,
+            linkOrigem: dados.origem?.linkOrigem ?? null,
             controlarEstoque: dados.estoque.controlar,
             estoqueMinimo: dados.estoque.minimo,
             variacoes: dados.variacoes.map((v) => ({ ...v, controlarEstoque: v.estoque.controlar, estoqueMinimo: v.estoque.minimo })),
@@ -91,6 +94,35 @@ export const acoesAdmin = {
         };
       }
       return { legado: true, versao: (dados.versao as number) ?? 1, status: "rascunho", formulario: converterLegadoParaFormulario(dados as unknown as Parameters<typeof converterLegadoParaFormulario>[0]), estoque: null };
+    },
+  }),
+
+  /* Somente leitura: compara preço e disponibilidade com o site do fornecedor. Não grava nada. */
+  produtoConferirComSite: acaoAdmin({
+    permissao: P.PRODUTOS_VISUALIZAR,
+    limite: [20, 60],
+    esquema: z.object({ id: idDoc }),
+    async executar({ id }) {
+      const doc = await adminDb.collection("produtos").doc(id).get();
+      if (!doc.exists) falhar("not-found", "Produto não encontrado.");
+      const dados = doc.data() as ProdutoLoja;
+      const link = dados.origem?.linkOrigem ?? null;
+      if (!link) return { situacao: "sem_link" as const };
+      const slug = extrairSlugMiess(link);
+      if (!slug) falhar("failed-precondition", "O link de origem não é de um produto Miess válido.");
+      if ((dados.variacoes ?? []).length > 0) return { situacao: "com_variacoes" as const };
+      const consulta = await consultarSiteMiess(slug);
+      if (consulta.situacao !== "ok") return { situacao: consulta.situacao };
+      const comparacao = compararComSite(
+        {
+          precoCentavos: dados.precoCentavos,
+          precoPromocionalCentavos: dados.precoPromocionalCentavos,
+          controlaEstoque: dados.estoque.controlar,
+          estoqueDisponivel: estoqueDisponivel(dados.estoque),
+        },
+        consulta.site,
+      );
+      return { situacao: "ok" as const, comparacao, consultadoEm: new Date().toISOString() };
     },
   }),
 

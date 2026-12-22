@@ -139,7 +139,7 @@ async function principal(): Promise<void> {
         ? ["P", "M", "G"].map((t) => ({ sku: `${p.sku}-${t}`, gtin: null, nome: t, atributos: { Tamanho: t }, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: 1, controlarEstoque: true, pesoGramas: null, ativo: true }))
         : [];
     await salvarProduto(null, {
-      nome: p.nome, sku: p.sku, gtin: null, marca: "Marca Demo", fabricante: null, fornecedorId: null, categoriaIds: p.cats, tags: [p.img],
+      nome: p.nome, sku: p.sku, gtin: null, linkOrigem: null, marca: "Marca Demo", fabricante: null, fornecedorId: null, categoriaIds: p.cats, tags: [p.img],
       descricaoCurta: "Produto de demonstração do emulador local.",
       descricaoCompleta: "Este produto existe apenas no ambiente de desenvolvimento para testar a loja. Cadastre seus produtos reais pelo painel administrativo.",
       caracteristicas: ["Produto de demonstração"], beneficios: [], modoDeUso: "Siga as orientações do fabricante.", composicao: null, precaucoes: ["Uso adulto."],

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { extrairSlugMiess } from "./conferenciaSite";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
 import { adminDb, adminStorage } from "../config/firebaseAdmin";
@@ -45,6 +46,7 @@ export const esquemaProduto = z.object({
   slug: z.string().trim().max(90).regex(/^[a-z0-9-]*$/).optional(),
   sku: z.string().trim().min(1).max(60).regex(/^[A-Za-z0-9._-]+$/),
   gtin: z.string().regex(/^\d{8,14}$/).nullable().default(null),
+  linkOrigem: z.string().trim().max(500).nullable().default(null),
   marca: textoOuNulo(80).default(null),
   fabricante: textoOuNulo(80).default(null),
   fornecedorId: z.string().max(128).nullable().default(null),
@@ -211,6 +213,9 @@ export async function salvarProduto(
 ): Promise<{ id: string; versao: number }> {
   // `novoId` permite ao painel enviar imagens para produtos/{id}/ antes do primeiro salvamento.
   const produtoId = id ?? novoId ?? adminDb.collection("produtos").doc().id;
+  if (entrada.linkOrigem && !extrairSlugMiess(entrada.linkOrigem)) {
+    falhar("invalid-argument", "Informe o link de um produto da Miess no formato https://www.miess.com.br/nome-do-produto/p");
+  }
   const slug = entrada.slug || gerarSlug(entrada.nome);
   if (!slug) falhar("invalid-argument", "Não foi possível gerar o endereço (slug) do produto.");
 
@@ -309,9 +314,11 @@ export async function salvarProduto(
       vendas: (atual?.vendas as number | undefined) ?? 0,
       avaliacaoMedia: (atual?.avaliacaoMedia as number | null | undefined) ?? null,
       totalAvaliacoes: (atual?.totalAvaliacoes as number | undefined) ?? 0,
-      origem: atual?.origem?.tipo === "importacao_url"
-        ? { tipo: "importacao_url", importacaoId: atual.origem.importacaoId ?? null }
-        : (atual?.origem as ProdutoLoja["origem"] | undefined) ?? { tipo: "manual", importacaoId: null },
+      origem: {
+        tipo: atual?.origem?.tipo === "importacao_url" ? "importacao_url" : "manual",
+        importacaoId: atual?.origem?.importacaoId ?? null,
+        linkOrigem: entrada.linkOrigem || null,
+      },
       criadoEm: (atual?.criadoEm as Timestamp | undefined) ?? agora,
       atualizadoEm: agora,
       criadoPor: (atual?.criadoPor as string | undefined) ?? responsavel,

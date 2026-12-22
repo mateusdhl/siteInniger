@@ -19,7 +19,7 @@ interface Variacao {
   estoqueMinimo: number; controlarEstoque: boolean; pesoGramas: number | null; ativo: boolean;
 }
 interface Formulario {
-  nome: string; slug: string; sku: string; gtin: string | null; marca: string | null; fabricante: string | null; fornecedorId: string | null;
+  nome: string; slug: string; sku: string; gtin: string | null; linkOrigem: string | null; marca: string | null; fabricante: string | null; fornecedorId: string | null;
   categoriaIds: string[]; tags: string[]; descricaoCurta: string; descricaoCompleta: string; caracteristicas: string[]; beneficios: string[];
   modoDeUso: string | null; composicao: string | null; precaucoes: string[];
   precoCentavos: number; precoPromocionalCentavos: number | null; promocaoInicio: string | null; promocaoFim: string | null; custoCentavos: number | null;
@@ -28,10 +28,13 @@ interface Formulario {
   seoTitulo: string | null; seoDescricao: string | null; classificacaoAdulta: boolean; destaque: boolean; novidade: boolean;
 }
 interface EstoqueItem { fisico: number; reservado: number; minimo: number; controlar: boolean }
+type Conferencia =
+  | { situacao: "ok"; consultadoEm: string; comparacao: { site: { nome: string; precoCentavos: number; disponivel: boolean }; loja: { precoVendaCentavos: number; controlaEstoque: boolean; disponivel: boolean }; diferencas: { preco: boolean; disponibilidade: boolean } } }
+  | { situacao: "sem_link" | "com_variacoes" | "nao_encontrado" | "indisponivel" };
 interface Carregado { legado: boolean; versao: number; status: string; formulario: Partial<Formulario>; estoque: { produto: EstoqueItem; variacoes: { id: string; nome: string; estoque: EstoqueItem }[] } | null }
 
 const VAZIO: Formulario = {
-  nome: "", slug: "", sku: "", gtin: null, marca: null, fabricante: null, fornecedorId: null, categoriaIds: [], tags: [],
+  nome: "", slug: "", sku: "", gtin: null, linkOrigem: null, marca: null, fabricante: null, fornecedorId: null, categoriaIds: [], tags: [],
   descricaoCurta: "", descricaoCompleta: "", caracteristicas: [], beneficios: [], modoDeUso: null, composicao: null, precaucoes: [],
   precoCentavos: 0, precoPromocionalCentavos: null, promocaoInicio: null, promocaoFim: null, custoCentavos: null,
   controlarEstoque: true, estoqueMinimo: 2, opcoes: [], variacoes: [], imagens: [],
@@ -77,6 +80,7 @@ export default function EditorProduto() {
   const [estoqueInicial, setEstoqueInicial] = useState(0);
   const [aba, setAba] = useState<"geral" | "preco" | "variacoes" | "estoque" | "seo">("geral");
   const [erros, setErros] = useState<string[]>([]);
+  const [conferencia, setConferencia] = useState<Conferencia | null>(null);
   const [mov, setMov] = useState({ variacaoId: "", tipo: "entrada", quantidade: 1, motivo: "" });
   const podeCusto = possuiPermissao(PERMISSOES.PRECIFICACAO_VISUALIZAR) || possuiPermissao(PERMISSOES.PRECIFICACAO_EDITAR);
 
@@ -138,6 +142,14 @@ export default function EditorProduto() {
       const existente = f.variacoes.find((v) => JSON.stringify(v.atributos) === JSON.stringify(atributos));
       return existente ?? { sku: `${f.sku}-${Object.values(atributos).map((v) => v.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase()).join("-")}`, gtin: null, nome, atributos, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: f.estoqueMinimo, controlarEstoque: true, pesoGramas: null, ativo: true };
     }));
+  }
+
+  /* Somente leitura: não altera preço nem estoque. */
+  async function conferir() {
+    setConferencia(null);
+    try {
+      setConferencia(await chamar<Conferencia>("adminApi", "produtoConferirComSite", { id }));
+    } catch (e) { avisar(mensagemErro(e), "erro"); }
   }
 
   async function salvar(e?: FormEvent) {
@@ -211,6 +223,36 @@ export default function EditorProduto() {
           {texto("marca", "Marca")}
           {texto("fabricante", "Fabricante")}
         </div>
+        <label className="campo">
+          <span>Link do produto no fornecedor (Miess)</span>
+          <input type="url" maxLength={500} placeholder="https://www.miess.com.br/nome-do-produto/p" value={f.linkOrigem ?? ""} onChange={(e) => set("linkOrigem", nulo(e.target.value))} />
+          <small className="texto-pequeno texto-suave">Usado só para conferir preço e disponibilidade no site do fornecedor. Fotos e descrições são cadastradas por você.</small>
+        </label>
+        {!novo && f.linkOrigem && (
+          <div className="bloco" style={{ marginTop: 8 }}>
+            <button type="button" className="btn btn-secundario btn-pequeno" onClick={() => void conferir()}>Conferir com o site</button>{" "}
+            <span className="texto-pequeno texto-suave">Salve antes se você alterou o link.</span>
+            {conferencia?.situacao === "ok" && (
+              <div className="texto-pequeno" style={{ marginTop: 8 }}>
+                <p><strong>No site:</strong> {conferencia.comparacao.site.nome} · {reais(conferencia.comparacao.site.precoCentavos)} · {conferencia.comparacao.site.disponivel ? "disponível" : "indisponível"}</p>
+                <p><strong>Na loja:</strong> {reais(conferencia.comparacao.loja.precoVendaCentavos)} · {conferencia.comparacao.loja.controlaEstoque ? (conferencia.comparacao.loja.disponivel ? "com estoque" : "sem estoque") : "sem controle de estoque (sempre disponível)"}</p>
+                <p>{!conferencia.comparacao.diferencas.preco && !conferencia.comparacao.diferencas.disponibilidade ? "Sem divergências." : <>
+                  {conferencia.comparacao.diferencas.preco && <span className="alerta alerta-aviso" style={{ display: "inline-block", marginRight: 8 }}>Preço diferente do site</span>}
+                  {conferencia.comparacao.diferencas.disponibilidade && <span className="alerta alerta-aviso" style={{ display: "inline-block" }}>Disponibilidade diferente do site</span>}
+                </>}</p>
+                <p className="texto-suave">Conferido em {new Date(conferencia.consultadoEm).toLocaleString("pt-BR")}. Nada foi alterado.</p>
+              </div>
+            )}
+            {conferencia && conferencia.situacao !== "ok" && (
+              <p className="texto-pequeno" style={{ marginTop: 8 }}>
+                {conferencia.situacao === "sem_link" && "Este produto não tem link do fornecedor."}
+                {conferencia.situacao === "com_variacoes" && "Produtos com variações ainda precisam ser conferidos manualmente."}
+                {conferencia.situacao === "nao_encontrado" && "O site do fornecedor não retornou este produto. Confira se o link ainda existe."}
+                {conferencia.situacao === "indisponivel" && "O site do fornecedor não respondeu agora. Tente de novo em alguns minutos."}
+              </p>
+            )}
+          </div>
+        )}
         <fieldset className="campo" style={{ border: 0, padding: 0 }}>
           <legend style={{ fontSize: 13, fontWeight: 600 }}>Categorias</legend>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px" }}>

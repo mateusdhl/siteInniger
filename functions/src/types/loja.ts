@@ -83,7 +83,7 @@ export interface ProdutoLoja {
   vendas: number;
   avaliacaoMedia: number | null;
   totalAvaliacoes: number;
-  origem: { tipo: "manual" | "importacao_url"; importacaoId: string | null };
+  origem: { tipo: "manual" | "importacao_url"; importacaoId: string | null; linkOrigem?: string | null };
   criadoEm: Timestamp;
   atualizadoEm: Timestamp;
   criadoPor: string;
