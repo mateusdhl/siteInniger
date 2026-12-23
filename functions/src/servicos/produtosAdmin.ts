@@ -6,6 +6,8 @@ import { adminDb, adminStorage } from "../config/firebaseAdmin";
 import { emEmulador } from "../config/ambiente";
 import { falhar } from "../nucleo/api";
 import { gerarSlug } from "../dominio/texto";
+import { CODIGO_CATEGORIA_PADRAO, codigoCategoriaValido, escolherCategoriaParaSku, gerarSkuVariacao } from "../dominio/sku";
+import { registrarContadorSku, reservarSkuAutomatico, type SkuReservado } from "./skuAutomatico";
 import { validarDestinoUrl } from "../utils/validacaoUrl";
 import type { ProdutoLoja, VariacaoLoja } from "../types/loja";
 import { sincronizarProdutoPublico } from "./catalogo";
@@ -21,7 +23,6 @@ const textoOuNulo = (max: number) => z.string().trim().max(max).nullable().trans
 
 export const esquemaVariacao = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/).optional(),
-  sku: z.string().trim().min(1).max(60).regex(/^[A-Za-z0-9._-]+$/, "SKU aceita letras, números, ponto, hífen e sublinhado"),
   gtin: z.string().regex(/^\d{8,14}$/).nullable().default(null),
   nome: texto(80).min(1),
   atributos: z.record(z.string().max(40), z.string().max(60)).default({}),
@@ -44,7 +45,6 @@ export const esquemaImagem = z.object({
 export const esquemaProduto = z.object({
   nome: texto(140).min(3),
   slug: z.string().trim().max(90).regex(/^[a-z0-9-]*$/).optional(),
-  sku: z.string().trim().min(1).max(60).regex(/^[A-Za-z0-9._-]+$/),
   gtin: z.string().regex(/^\d{8,14}$/).nullable().default(null),
   linkOrigem: z.string().trim().max(500).nullable().default(null),
   marca: textoOuNulo(80).default(null),
@@ -84,8 +84,6 @@ export const esquemaProduto = z.object({
   if (p.precoPromocionalCentavos !== null && p.precoPromocionalCentavos >= p.precoCentavos) {
     ctx.addIssue({ code: "custom", path: ["precoPromocionalCentavos"], message: "O preço promocional deve ser menor que o preço de venda." });
   }
-  const skus = new Set([p.sku, ...p.variacoes.map((v) => v.sku)]);
-  if (skus.size !== p.variacoes.length + 1) ctx.addIssue({ code: "custom", path: ["variacoes"], message: "SKUs repetidos." });
   if (p.promocaoInicio && p.promocaoFim && p.promocaoInicio > p.promocaoFim) {
     ctx.addIssue({ code: "custom", path: ["promocaoFim"], message: "Fim da promoção anterior ao início." });
   }
@@ -164,7 +162,6 @@ export function converterLegadoParaFormulario(dados: Legado): Partial<EntradaPro
   return {
     nome: dados.identificacao?.nome ?? "",
     slug: dados.identificacao?.slug ?? undefined,
-    sku: dados.identificacao?.sku ?? "",
     gtin: dados.identificacao?.gtin ?? null,
     marca: dados.identificacao?.marca ?? null,
     fabricante: dados.identificacao?.fabricante ?? null,
@@ -210,7 +207,7 @@ export async function salvarProduto(
   estoqueInicial: number,
   responsavel: string,
   novoId: string | null = null,
-): Promise<{ id: string; versao: number }> {
+): Promise<{ id: string; versao: number; sku: string }> {
   // `novoId` permite ao painel enviar imagens para produtos/{id}/ antes do primeiro salvamento.
   const produtoId = id ?? novoId ?? adminDb.collection("produtos").doc().id;
   if (entrada.linkOrigem && !extrairSlugMiess(entrada.linkOrigem)) {
@@ -236,6 +233,7 @@ export async function salvarProduto(
 
   const refProduto = adminDb.collection("produtos").doc(produtoId);
   let versaoFinal = 1;
+  let skuFinal = "";
   let sincronizar = false;
 
   await adminDb.runTransaction(async (t) => {
@@ -247,8 +245,69 @@ export async function salvarProduto(
       falhar("aborted", "Este produto foi alterado por outra pessoa. Recarregue antes de salvar.");
     }
 
+    /* ---------------------------------------------------
+       SKU AUTOMÁTICO
+
+       Definido na criação, a partir da categoria, e
+       mantido nas edições. Rascunhos importados mantêm
+       o SKU que já estava no documento.
+    --------------------------------------------------- */
+
+    const skuExistente = (atual?.sku ?? atual?.identificacao?.sku) as string | undefined;
+
+    const categoriasDocs = entrada.categoriaIds.length > 0
+      ? await t.getAll(...entrada.categoriaIds.map((c) => adminDb.collection("categorias").doc(c)))
+      : [];
+    const categoriasSelecionadas = categoriasDocs
+      .filter((d) => d.exists)
+      .map((d) => ({
+        id: d.id,
+        paiId: (d.data()?.paiId as string | null | undefined) ?? null,
+        codigo: (d.data()?.codigo as string | null | undefined) ?? null,
+      }));
+
+    let skuProduto: string;
+    let reservaSku: SkuReservado | null = null;
+
+    if (skuExistente) {
+      skuProduto = skuExistente.toUpperCase();
+    } else {
+      const idCategoria = escolherCategoriaParaSku(categoriasSelecionadas, entrada.categoriaIds);
+      const categoriaEscolhida = categoriasSelecionadas.find((c) => c.id === idCategoria);
+      const codigo = categoriaEscolhida ? categoriaEscolhida.codigo : CODIGO_CATEGORIA_PADRAO;
+
+      if (!codigo || (codigo !== CODIGO_CATEGORIA_PADRAO && !codigoCategoriaValido(codigo))) {
+        falhar("failed-precondition", "A categoria escolhida ainda não tem código para gerar o SKU. Abra Categorias, edite a categoria e salve.");
+      }
+
+      reservaSku = await reservarSkuAutomatico(t, adminDb, codigo);
+      if (!reservaSku) falhar("resource-exhausted", "Não há números de SKU disponíveis para esta categoria.");
+      skuProduto = reservaSku.sku;
+    }
+
+    /* ---------------------------------------------------
+       SKU DAS VARIAÇÕES
+
+       Variações já existentes mantêm o SKU. As novas
+       recebem SKU do produto + atributos.
+    --------------------------------------------------- */
+
+    const variacoesAnteriores = new Map((atual?.versaoSchema === 2 ? (atual.variacoes ?? []) : []).map((v) => [v.id, v]));
+    const skusExistentesVariacoes = entrada.variacoes
+      .map((v) => (v.id ? variacoesAnteriores.get(v.id)?.sku : undefined))
+      .filter((s): s is string => Boolean(s))
+      .map((s) => s.toUpperCase());
+    const ocupadosVariacoes = new Set<string>([skuProduto, ...skusExistentesVariacoes]);
+    const skusVariacoes = entrada.variacoes.map((v) => {
+      const anterior = v.id ? variacoesAnteriores.get(v.id) : undefined;
+      if (anterior) return anterior.sku;
+      const sku = gerarSkuVariacao(skuProduto, v.atributos, ocupadosVariacoes);
+      ocupadosVariacoes.add(sku);
+      return sku;
+    });
+
     // Unicidade de slug e SKUs por documentos de reserva.
-    const skus = [entrada.sku, ...entrada.variacoes.map((v) => v.sku)].map((s) => s.toUpperCase());
+    const skus = [skuProduto, ...skusVariacoes].map((s) => s.toUpperCase());
     const refsSku = skus.map((s) => adminDb.collection("reservasSku").doc(s));
     const refSlug = adminDb.collection("reservasSlug").doc(slug);
     const [slugDoc, ...skuDocs] = await t.getAll(refSlug, ...refsSku);
@@ -257,12 +316,11 @@ export async function salvarProduto(
       if (d.exists && d.data()?.produtoId !== produtoId) falhar("already-exists", `O SKU ${skus[i]} já está em uso.`);
     });
 
-    const variacoesAnteriores = new Map((atual?.versaoSchema === 2 ? (atual.variacoes ?? []) : []).map((v) => [v.id, v]));
-    const variacoes: VariacaoLoja[] = entrada.variacoes.map((v) => {
+    const variacoes: VariacaoLoja[] = entrada.variacoes.map((v, indice) => {
       const anterior = v.id ? variacoesAnteriores.get(v.id) : undefined;
       return {
         id: v.id ?? randomUUID().slice(0, 8),
-        sku: v.sku,
+        sku: skusVariacoes[indice],
         gtin: v.gtin,
         nome: v.nome,
         atributos: v.atributos,
@@ -282,7 +340,7 @@ export async function salvarProduto(
       status: (atual?.versaoSchema === 2 ? atual.status : "rascunho") ?? "rascunho",
       nome: entrada.nome,
       slug,
-      sku: entrada.sku,
+      sku: skuProduto,
       gtin: entrada.gtin,
       marca: entrada.marca,
       fabricante: entrada.fabricante,
@@ -339,6 +397,8 @@ export async function salvarProduto(
 
     t.set(refSlug, { produtoId, atualizadoEm: agora });
     refsSku.forEach((r) => t.set(r, { produtoId, atualizadoEm: agora }));
+    if (reservaSku) registrarContadorSku(t, reservaSku);
+    skuFinal = skuProduto;
 
     // Estoque inicial ao converter rascunho importado/novo.
     if (!estoqueAnterior && estoqueInicial > 0 && variacoes.length === 0) {
@@ -352,7 +412,7 @@ export async function salvarProduto(
   });
 
   if (sincronizar) await sincronizarProdutoPublico(produtoId);
-  return { id: produtoId, versao: versaoFinal };
+  return { id: produtoId, versao: versaoFinal, sku: skuFinal };
 }
 
 export async function alterarPublicacao(id: string, status: "publicado" | "rascunho" | "arquivado", responsavel: string): Promise<void> {

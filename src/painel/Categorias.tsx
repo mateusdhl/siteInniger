@@ -6,8 +6,8 @@ import { useAuth } from "../hooks/useAuth";
 import { PERMISSOES } from "../types/autenticacao";
 import { Titulo, useColecao } from "./comum";
 
-interface Categoria { nome: string; slug: string; descricao: string; paiId: string | null; ordem: number; ativa: boolean; seoTitulo: string | null; seoDescricao: string | null; imagemUrl: string | null }
-const VAZIA = { id: null as string | null, nome: "", slug: "", descricao: "", paiId: null as string | null, ordem: 0, ativa: true, seoTitulo: null as string | null, seoDescricao: null as string | null, imagemUrl: null as string | null };
+interface Categoria { nome: string; codigo: string | null; slug: string; descricao: string; paiId: string | null; ordem: number; ativa: boolean; seoTitulo: string | null; seoDescricao: string | null; imagemUrl: string | null }
+const VAZIA = { id: null as string | null, nome: "", codigo: null as string | null, slug: "", descricao: "", paiId: null as string | null, ordem: 0, ativa: true, seoTitulo: null as string | null, seoDescricao: null as string | null, imagemUrl: null as string | null };
 
 export default function Categorias() {
   const { itens, recarregar } = useColecao<Categoria>("categorias", [orderBy("ordem")]);
@@ -31,6 +31,7 @@ export default function Categorias() {
         <form className="bloco" onSubmit={salvar}>
           <div className="grade-form">
             <label className="campo"><span>Nome</span><input required minLength={2} maxLength={60} value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} /></label>
+            <label className="campo"><span>Código (SKU)</span><input maxLength={3} disabled={Boolean(edicao.id && edicao.codigo)} value={edicao.codigo ?? ""} onChange={(e) => setEdicao({ ...edicao, codigo: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") || null })} placeholder="automático" /></label>
             <label className="campo"><span>Endereço (slug)</span><input value={edicao.slug} onChange={(e) => setEdicao({ ...edicao, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") })} placeholder="automático" /></label>
             <label className="campo"><span>Categoria-mãe</span><select value={edicao.paiId ?? ""} onChange={(e) => setEdicao({ ...edicao, paiId: e.target.value || null })}><option value="">— nenhuma (principal) —</option>{raizes.filter((c) => c.id !== edicao.id).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
             <label className="campo"><span>Ordem</span><input type="number" min={0} max={999} value={edicao.ordem} onChange={(e) => setEdicao({ ...edicao, ordem: Number(e.target.value) })} /></label>
@@ -44,11 +45,11 @@ export default function Categorias() {
       )}
       <div className="bloco" style={{ padding: 0 }}>
         <table className="tabela">
-          <thead><tr><th>Categoria</th><th>Endereço</th><th>Ordem</th><th>Situação</th><th></th></tr></thead>
+          <thead><tr><th>Categoria</th><th>Código</th><th>Endereço</th><th>Ordem</th><th>Situação</th><th></th></tr></thead>
           <tbody>
             {raizes.flatMap((r) => [r, ...(itens ?? []).filter((c) => c.paiId === r.id)]).map((c) => (
               <tr key={c.id}>
-                <td>{c.paiId ? "↳ " : ""}{c.nome}</td><td className="texto-pequeno">/categoria/{c.slug}</td><td>{c.ordem}</td>
+                <td>{c.paiId ? "↳ " : ""}{c.nome}</td><td className="texto-pequeno">{c.codigo ?? "—"}</td><td className="texto-pequeno">/categoria/{c.slug}</td><td>{c.ordem}</td>
                 <td>{c.ativa ? <span className="etiqueta etiqueta-ok">Ativa</span> : <span className="etiqueta">Inativa</span>}</td>
                 <td>{pode && <button className="btn-link" onClick={() => setEdicao({ ...VAZIA, ...c, id: c.id })}>Editar</button>}</td>
               </tr>

@@ -15,6 +15,7 @@ import { reconstruirIndiceCatalogo, reconstruirVitrine, sincronizarProdutoPublic
 import { invalidarCacheConfiguracao, mesclarConfiguracao } from "../servicos/configuracaoLoja";
 import { aplicarPagamento, atualizarStatusPedido, cancelarPedido, chaveDia, gerarCobranca, processarSituacaoExterna, reembolsarPedido } from "../servicos/pedidos";
 import { alterarPublicacao, converterLegadoParaFormulario, esquemaProduto, movimentarEstoque, salvarProduto } from "../servicos/produtosAdmin";
+import { CODIGO_CATEGORIA_PADRAO, gerarCodigoCategoria } from "../dominio/sku";
 import { compararComSite, consultarSiteMiess, extrairSlugMiess } from "../servicos/conferenciaSite";
 import { estoqueDisponivel } from "../dominio/precos";
 import { registrarAuditoria, criarContextoAuditoria } from "../services/auditoriaService";
@@ -145,7 +146,7 @@ export const acoesAdmin = {
         produto.custoCentavos = (atual.data()?.custoCentavos as number | null) ?? null;
       }
       const r = await salvarProduto(id, produto, versao, estoqueInicial, admin.uid, id ? null : novoId);
-      await auditar(admin.uid, id ? "PRODUTO_ATUALIZADO" : "PRODUTO_CRIADO", { tipo: "produto", id: r.id }, `Produto ${produto.sku} salvo.`);
+      await auditar(admin.uid, id ? "PRODUTO_ATUALIZADO" : "PRODUTO_CRIADO", { tipo: "produto", id: r.id }, `Produto ${r.sku} salvo.`);
       return r;
     },
   }),
@@ -195,6 +196,7 @@ export const acoesAdmin = {
       id: idDoc.nullable(),
       nome: z.string().trim().min(2).max(60),
       slug: z.string().regex(/^[a-z0-9-]{0,60}$/).optional(),
+      codigo: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3}$/, "O código deve ter 3 letras ou números.").nullable().default(null),
       descricao: z.string().trim().max(500).default(""),
       paiId: idDoc.nullable().default(null),
       imagemUrl: z.string().url().max(2000).nullable().default(null),
@@ -205,6 +207,23 @@ export const acoesAdmin = {
     }),
     async executar({ id, ...dados }, { admin }) {
       const slug = dados.slug || gerarSlug(dados.nome);
+
+      // Código usado no SKU: único entre categorias, fixo depois de criado.
+      if (dados.codigo === CODIGO_CATEGORIA_PADRAO) falhar("invalid-argument", "O código GER é reservado para produtos sem categoria.");
+      const todas = await adminDb.collection("categorias").select("codigo").get();
+      const ocupados = new Set<string>([
+        CODIGO_CATEGORIA_PADRAO,
+        ...todas.docs.filter((d) => d.id !== id).map((d) => d.data().codigo as string | undefined).filter((c): c is string => Boolean(c)),
+      ]);
+      const codigoAtual = id ? ((await adminDb.collection("categorias").doc(id).get()).data()?.codigo as string | undefined) ?? null : null;
+      if (codigoAtual && dados.codigo && dados.codigo !== codigoAtual) falhar("invalid-argument", "O código de uma categoria não pode ser alterado depois de criado.");
+      let codigo = codigoAtual ?? dados.codigo;
+      if (codigo && ocupados.has(codigo)) falhar("already-exists", "Este código já é usado por outra categoria.");
+      if (!codigo) {
+        codigo = gerarCodigoCategoria(dados.nome, ocupados);
+        if (!codigo) falhar("failed-precondition", "Não foi possível gerar um código automático. Informe um código de 3 letras.");
+      }
+
       const duplicada = await adminDb.collection("categorias").where("slug", "==", slug).limit(2).get();
       if (duplicada.docs.some((d) => d.id !== id)) falhar("already-exists", "Já existe uma categoria com este endereço.");
       if (dados.paiId && dados.paiId === id) falhar("invalid-argument", "Uma categoria não pode ser subcategoria de si mesma.");
@@ -214,9 +233,9 @@ export const acoesAdmin = {
         if (pai.data()?.paiId) falhar("invalid-argument", "Use no máximo dois níveis (categoria e subcategoria).");
       }
       const ref = id ? adminDb.collection("categorias").doc(id) : adminDb.collection("categorias").doc();
-      await ref.set({ ...dados, slug, atualizadoEm: FieldValue.serverTimestamp(), atualizadoPor: admin.uid }, { merge: true });
+      await ref.set({ ...dados, codigo, slug, atualizadoEm: FieldValue.serverTimestamp(), atualizadoPor: admin.uid }, { merge: true });
       await reconstruirVitrine();
-      return { id: ref.id, slug };
+      return { id: ref.id, slug, codigo };
     },
   }),
 

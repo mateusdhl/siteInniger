@@ -18,6 +18,7 @@
     "typecheck": "tsc --noEmit",
     "seed": "npm run build && node --env-file=seed/emulador.env lib/scripts/semearEmulador.js",
     "proprietario": "npm run build && node lib/scripts/criarProprietario.js",
+    "categorias:codigos": "npm run build && node lib/scripts/gerarCodigosCategorias.js",
     "fornecedor:miess": "npm run build && node lib/scripts/cadastrarFornecedorMiess.js"
   },
   "engines": {

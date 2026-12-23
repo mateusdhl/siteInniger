@@ -85,15 +85,15 @@ async function principal(): Promise<void> {
 
   /* ---------- categorias ---------- */
   const categorias = [
-    { id: "bem-estar", nome: "Bem-estar íntimo", descricao: "Géis, óleos e cosméticos para o autocuidado.", ordem: 1 },
-    { id: "brinquedos", nome: "Brinquedos", descricao: "Vibradores e acessórios para explorar o prazer.", ordem: 2 },
-    { id: "lingerie", nome: "Lingerie", descricao: "Peças para se sentir bem com o próprio corpo.", ordem: 3 },
-    { id: "kits", nome: "Kits e presentes", descricao: "Combinações prontas para presentear.", ordem: 4 },
-    { id: "lubrificantes", nome: "Lubrificantes", descricao: "Base água, silicone e híbridos.", ordem: 1, paiId: "bem-estar" },
+    { id: "bem-estar", codigo: "BEM", nome: "Bem-estar íntimo", descricao: "Géis, óleos e cosméticos para o autocuidado.", ordem: 1 },
+    { id: "brinquedos", codigo: "BRI", nome: "Brinquedos", descricao: "Vibradores e acessórios para explorar o prazer.", ordem: 2 },
+    { id: "lingerie", codigo: "LIN", nome: "Lingerie", descricao: "Peças para se sentir bem com o próprio corpo.", ordem: 3 },
+    { id: "kits", codigo: "KIT", nome: "Kits e presentes", descricao: "Combinações prontas para presentear.", ordem: 4 },
+    { id: "lubrificantes", codigo: "LUB", nome: "Lubrificantes", descricao: "Base água, silicone e híbridos.", ordem: 1, paiId: "bem-estar" },
   ];
   for (const c of categorias) {
     await adminDb.collection("categorias").doc(c.id).set({
-      nome: c.nome, slug: c.id, descricao: c.descricao, paiId: c.paiId ?? null, imagemUrl: null, ordem: c.ordem, ativa: true,
+      codigo: c.codigo, nome: c.nome, slug: c.id, descricao: c.descricao, paiId: c.paiId ?? null, imagemUrl: null, ordem: c.ordem, ativa: true,
       seoTitulo: null, seoDescricao: null, atualizadoEm: FieldValue.serverTimestamp(),
     });
   }
@@ -126,20 +126,20 @@ async function principal(): Promise<void> {
   ];
 
   for (const p of produtos) {
-    const existente = await adminDb.collection("produtos").where("sku", "==", p.sku).limit(1).get();
+    const existente = await adminDb.collection("produtos").where("nome", "==", p.nome).limit(1).get();
     if (!existente.empty) continue;
     const id = adminDb.collection("produtos").doc().id;
     const imagem = await enviarImagem(p.img, id);
     const variacoes = p.variacoes
       ? [
-          { sku: `${p.sku}-ROSA`, gtin: null, nome: "Rosa", atributos: { Cor: "Rosa" }, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: 1, controlarEstoque: true, pesoGramas: null, ativo: true },
-          { sku: `${p.sku}-ROXO`, gtin: null, nome: "Roxo", atributos: { Cor: "Roxo" }, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: 1, controlarEstoque: true, pesoGramas: null, ativo: true },
+          { gtin: null, nome: "Rosa", atributos: { Cor: "Rosa" }, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: 1, controlarEstoque: true, pesoGramas: null, ativo: true },
+          { gtin: null, nome: "Roxo", atributos: { Cor: "Roxo" }, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: 1, controlarEstoque: true, pesoGramas: null, ativo: true },
         ]
       : p.tamanhos
-        ? ["P", "M", "G"].map((t) => ({ sku: `${p.sku}-${t}`, gtin: null, nome: t, atributos: { Tamanho: t }, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: 1, controlarEstoque: true, pesoGramas: null, ativo: true }))
+        ? ["P", "M", "G"].map((t) => ({ gtin: null, nome: t, atributos: { Tamanho: t }, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: 1, controlarEstoque: true, pesoGramas: null, ativo: true }))
         : [];
     await salvarProduto(null, {
-      nome: p.nome, sku: p.sku, gtin: null, linkOrigem: null, marca: "Marca Demo", fabricante: null, fornecedorId: null, categoriaIds: p.cats, tags: [p.img],
+      nome: p.nome, gtin: null, linkOrigem: null, marca: "Marca Demo", fabricante: null, fornecedorId: null, categoriaIds: p.cats, tags: [p.img],
       descricaoCurta: "Produto de demonstração do emulador local.",
       descricaoCompleta: "Este produto existe apenas no ambiente de desenvolvimento para testar a loja. Cadastre seus produtos reais pelo painel administrativo.",
       caracteristicas: ["Produto de demonstração"], beneficios: [], modoDeUso: "Siga as orientações do fabricante.", composicao: null, precaucoes: ["Uso adulto."],

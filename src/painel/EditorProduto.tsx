@@ -140,7 +140,7 @@ export default function EditorProduto() {
     set("variacoes", combos.map((atributos) => {
       const nome = Object.values(atributos).join(" / ");
       const existente = f.variacoes.find((v) => JSON.stringify(v.atributos) === JSON.stringify(atributos));
-      return existente ?? { sku: `${f.sku}-${Object.values(atributos).map((v) => v.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase()).join("-")}`, gtin: null, nome, atributos, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: f.estoqueMinimo, controlarEstoque: true, pesoGramas: null, ativo: true };
+      return existente ?? { sku: "", gtin: null, nome, atributos, precoCentavos: null, precoPromocionalCentavos: null, custoCentavos: null, estoqueMinimo: f.estoqueMinimo, controlarEstoque: true, pesoGramas: null, ativo: true };
     }));
   }
 
@@ -157,14 +157,14 @@ export default function EditorProduto() {
     setErros([]);
     setSalvando(true);
     try {
-      const r = await chamar<{ id: string; versao: number }>("adminApi", "produtoSalvar", {
+      const r = await chamar<{ id: string; versao: number; sku: string }>("adminApi", "produtoSalvar", {
         id: novo ? null : id,
         novoId: novo ? novoId : null,
         versao: novo ? null : info?.versao ?? null,
         produto: { ...f, slug: f.slug || undefined },
         estoqueInicial: novo || info?.legado ? estoqueInicial : 0,
       });
-      avisar("Produto salvo.", "sucesso");
+      avisar(novo ? `Produto salvo. SKU: ${r.sku}` : "Produto salvo.", "sucesso");
       if (novo) navegar(`/admin/produtos/${r.id}`, { replace: true });
       else await carregar();
     } catch (er) {
@@ -218,7 +218,7 @@ export default function EditorProduto() {
       <div hidden={aba !== "geral"} className="bloco">
         <div className="grade-form">
           {texto("nome", "Nome", { required: true, minLength: 3, maxLength: 140 }, "inteiro")}
-          {texto("sku", "SKU", { required: true, pattern: "[A-Za-z0-9._-]+" })}
+          <label className="campo"><span>SKU (automático)</span><input value={f.sku || "Gerado ao salvar, pela categoria"} readOnly disabled /></label>
           {texto("gtin", "GTIN/EAN (opcional)", { pattern: "\\d{8,14}" })}
           {texto("marca", "Marca")}
           {texto("fabricante", "Fabricante")}
@@ -320,7 +320,7 @@ export default function EditorProduto() {
                   return (
                     <tr key={v.id ?? i}>
                       <td><input className="entrada" value={v.nome} onChange={(e) => mudar({ nome: e.target.value })} /></td>
-                      <td><input className="entrada" value={v.sku} onChange={(e) => mudar({ sku: e.target.value })} /></td>
+                      <td className="texto-pequeno">{v.sku || "automático"}</td>
                       <td><input className="entrada" inputMode="decimal" defaultValue={deCentavos(v.precoCentavos)} onBlur={(e) => mudar({ precoCentavos: paraCentavos(e.target.value) })} placeholder="padrão" /></td>
                       <td><input className="entrada" inputMode="decimal" defaultValue={deCentavos(v.precoPromocionalCentavos)} onBlur={(e) => mudar({ precoPromocionalCentavos: paraCentavos(e.target.value) })} /></td>
                       {podeCusto && <td><input className="entrada" inputMode="decimal" defaultValue={deCentavos(v.custoCentavos)} onBlur={(e) => mudar({ custoCentavos: paraCentavos(e.target.value) })} /></td>}

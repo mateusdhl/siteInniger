@@ -32,7 +32,7 @@ const endereco = { destinatario: "Cliente Teste", cep: "01001000", logradouro: "
 const dadosCliente = { nome: "Cliente Teste", email: "cliente@example.com", telefone: "11999999999", cpf: "52998224725" };
 
 async function limpar() {
-  const colecoes = ["produtos", "catalogo", "catalogoIndice", "pedidos", "cupons", "reservasSku", "reservasSlug", "movimentacoesEstoque", "idempotencia", "indicadores", "categorias", "publico", "configuracoes", "limitesUso", "administradores", "notificacoes", "clientes"];
+  const colecoes = ["produtos", "catalogo", "catalogoIndice", "pedidos", "cupons", "reservasSku", "reservasSlug", "contadoresSku", "movimentacoesEstoque", "idempotencia", "indicadores", "categorias", "publico", "configuracoes", "limitesUso", "administradores", "notificacoes", "clientes"];
   for (const nome of colecoes) {
     const docs = await adminDb.collection(nome).listDocuments();
     await Promise.all(docs.map((d) => adminDb.recursiveDelete(d)));
@@ -40,9 +40,9 @@ async function limpar() {
 }
 
 async function criarProduto(sku: string, estoque: number, preco = 5000, nome = `Produto ${sku}`): Promise<string> {
-  await adminDb.collection("categorias").doc("cat1").set({ nome: "Bem-estar", slug: "bem-estar", ativa: true, ordem: 1, paiId: null });
+  await adminDb.collection("categorias").doc("cat1").set({ nome: "Bem-estar", slug: "bem-estar", ativa: true, ordem: 1, paiId: null, codigo: "BEM" });
   const { id } = await salvarProduto(null, {
-    nome, sku, gtin: null, marca: "Marca", fabricante: null, fornecedorId: null, categoriaIds: ["cat1"], tags: ["gel"],
+    nome, gtin: null, marca: "Marca", fabricante: null, fornecedorId: null, categoriaIds: ["cat1"], tags: ["gel"],
     descricaoCurta: "Descrição", descricaoCompleta: "Completa", caracteristicas: [], beneficios: [], modoDeUso: null, composicao: null, precaucoes: [],
     precoCentavos: preco, precoPromocionalCentavos: null, promocaoInicio: null, promocaoFim: null, custoCentavos: 2000,
     controlarEstoque: true, estoqueMinimo: 1, opcoes: [], variacoes: [],
@@ -101,9 +101,11 @@ describe("catálogo", () => {
     expect((await adminDb.collection("catalogo").doc(id).get()).exists).toBe(false);
     expect((await adminDb.collection("catalogoIndice").get()).docs[0].data().itens[id]).toBeUndefined();
   });
-  it("SKU duplicado é recusado", async () => {
-    await criarProduto("SKU-DUP", 1);
-    await expect(criarProduto("SKU-DUP", 1, 5000, "Outro nome")).rejects.toThrow(/SKU-DUP já está em uso/);
+  it("SKU é gerado pela categoria e não se repete", async () => {
+    const a = await criarProduto("SKU-DUP", 1);
+    const b = await criarProduto("SKU-DUP", 1, 5000, "Outro nome");
+    expect((await produto(a)).sku).toBe("BEM-000001");
+    expect((await produto(b)).sku).toBe("BEM-000002");
   });
 });
 
