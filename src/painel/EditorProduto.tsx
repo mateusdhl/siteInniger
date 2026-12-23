@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { collection, doc } from "firebase/firestore";
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
+import { getDownloadURL, ref, uploadBytes, uploadBytesResumable } from "firebase/storage";
 import { db } from "../firebase";
 import { obterStorage } from "../lib/storage";
 import { chamar, mensagemErro } from "../lib/api";
@@ -13,6 +13,10 @@ import Carregando from "../loja/componentes/Carregando";
 import { deCentavos, paraCentavos, Titulo, useColecao } from "./comum";
 
 interface Imagem { id?: string; url: string; caminhoStorage: string | null; alt: string }
+type Video = { id?: string; tipo: "youtube"; url: string } | { id?: string; tipo: "arquivo"; url: string; caminhoStorage: string };
+const MAXIMO_VIDEOS = 3;
+const LIMITE_VIDEO_BYTES = 30 * 1024 * 1024;
+const REGEX_LINK_YOUTUBE = /^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i;
 interface Variacao {
   id?: string; sku: string; gtin: string | null; nome: string; atributos: Record<string, string>;
   precoCentavos: number | null; precoPromocionalCentavos: number | null; custoCentavos: number | null;
@@ -23,7 +27,7 @@ interface Formulario {
   categoriaIds: string[]; tags: string[]; descricaoCurta: string; descricaoCompleta: string; caracteristicas: string[]; beneficios: string[];
   modoDeUso: string | null; composicao: string | null; precaucoes: string[];
   precoCentavos: number; precoPromocionalCentavos: number | null; promocaoInicio: string | null; promocaoFim: string | null; custoCentavos: number | null;
-  controlarEstoque: boolean; estoqueMinimo: number; opcoes: string[]; variacoes: Variacao[]; imagens: Imagem[];
+  controlarEstoque: boolean; estoqueMinimo: number; opcoes: string[]; variacoes: Variacao[]; imagens: Imagem[]; videos: Video[];
   dimensoes: { pesoGramas: number; alturaCm: number; larguraCm: number; comprimentoCm: number };
   seoTitulo: string | null; seoDescricao: string | null; classificacaoAdulta: boolean; destaque: boolean; novidade: boolean;
 }
@@ -37,7 +41,7 @@ const VAZIO: Formulario = {
   nome: "", slug: "", sku: "", gtin: null, linkOrigem: null, marca: null, fabricante: null, fornecedorId: null, categoriaIds: [], tags: [],
   descricaoCurta: "", descricaoCompleta: "", caracteristicas: [], beneficios: [], modoDeUso: null, composicao: null, precaucoes: [],
   precoCentavos: 0, precoPromocionalCentavos: null, promocaoInicio: null, promocaoFim: null, custoCentavos: null,
-  controlarEstoque: true, estoqueMinimo: 2, opcoes: [], variacoes: [], imagens: [],
+  controlarEstoque: true, estoqueMinimo: 2, opcoes: [], variacoes: [], imagens: [], videos: [],
   dimensoes: { pesoGramas: 300, alturaCm: 5, larguraCm: 12, comprimentoCm: 16 },
   seoTitulo: null, seoDescricao: null, classificacaoAdulta: true, destaque: false, novidade: true,
 };
@@ -54,6 +58,9 @@ function normalizarCarregado(f: Partial<Formulario>): Formulario {
     ...base,
     slug: base.slug ?? "",
     imagens: (base.imagens ?? []).map((i) => ({ id: i.id, url: i.url, caminhoStorage: i.caminhoStorage ?? null, alt: i.alt ?? "" })),
+    videos: (base.videos ?? []).map((v): Video => (v.tipo === "youtube"
+      ? { id: v.id, tipo: "youtube", url: v.url }
+      : { id: v.id, tipo: "arquivo", url: v.url, caminhoStorage: v.caminhoStorage })),
     variacoes: (base.variacoes ?? []).map((v) => ({
       id: v.id, sku: v.sku, gtin: v.gtin ?? null, nome: v.nome, atributos: v.atributos ?? {}, precoCentavos: v.precoCentavos ?? null,
       precoPromocionalCentavos: v.precoPromocionalCentavos ?? null, custoCentavos: v.custoCentavos ?? null, estoqueMinimo: v.estoqueMinimo ?? 0,
@@ -77,6 +84,9 @@ export default function EditorProduto() {
   const [carregando, setCarregando] = useState(!novo);
   const [salvando, setSalvando] = useState(false);
   const [enviandoImagem, setEnviandoImagem] = useState(false);
+  const [enviandoVideo, setEnviandoVideo] = useState(false);
+  const [progressoVideo, setProgressoVideo] = useState(0);
+  const [linkVideo, setLinkVideo] = useState("");
   const [estoqueInicial, setEstoqueInicial] = useState(0);
   const [aba, setAba] = useState<"geral" | "preco" | "variacoes" | "estoque" | "seo">("geral");
   const [erros, setErros] = useState<string[]>([]);
@@ -128,6 +138,49 @@ export default function EditorProduto() {
       if (j < 0 || j >= imgs.length) return x;
       [imgs[i], imgs[j]] = [imgs[j], imgs[i]];
       return { ...x, imagens: imgs };
+    });
+  }
+
+  function adicionarLinkYoutube() {
+    const url = linkVideo.trim();
+    if (f.videos.length >= MAXIMO_VIDEOS) { avisar(`Limite de ${MAXIMO_VIDEOS} vídeos por produto.`, "erro"); return; }
+    if (!REGEX_LINK_YOUTUBE.test(url)) { avisar("Informe um link do YouTube (youtube.com ou youtu.be).", "erro"); return; }
+    setF((x) => ({ ...x, videos: [...x.videos, { tipo: "youtube", url }] }));
+    setLinkVideo("");
+  }
+
+  async function enviarVideo(arquivo: File | null) {
+    if (!arquivo) return;
+    if (f.videos.length >= MAXIMO_VIDEOS) { avisar(`Limite de ${MAXIMO_VIDEOS} vídeos por produto.`, "erro"); return; }
+    if (!/^video\/(mp4|webm)$/.test(arquivo.type)) { avisar(`${arquivo.name}: use MP4 ou WebM.`, "erro"); return; }
+    if (arquivo.size > LIMITE_VIDEO_BYTES) { avisar(`${arquivo.name}: máximo de 30 MB.`, "erro"); return; }
+    setEnviandoVideo(true);
+    setProgressoVideo(0);
+    try {
+      const nome = `${Date.now()}-video-${arquivo.name.toLowerCase().replace(/[^a-z0-9.]+/g, "-").slice(-60)}`;
+      const caminho = `produtos/${produtoId}/${nome}`;
+      const r = ref(obterStorage(), caminho);
+      await new Promise<void>((resolver, rejeitar) => {
+        uploadBytesResumable(r, arquivo, { contentType: arquivo.type, cacheControl: "public, max-age=31536000, immutable" })
+          .on("state_changed", (progresso) => setProgressoVideo(Math.round((progresso.bytesTransferred / progresso.totalBytes) * 100)), rejeitar, () => resolver());
+      });
+      const url = await getDownloadURL(r);
+      setF((x) => ({ ...x, videos: [...x.videos, { tipo: "arquivo", url, caminhoStorage: caminho }] }));
+    } catch (e) {
+      avisar(`Falha no envio do vídeo: ${mensagemErro(e)}`, "erro");
+    } finally {
+      setEnviandoVideo(false);
+      setProgressoVideo(0);
+    }
+  }
+
+  function moverVideo(i: number, d: number) {
+    setF((x) => {
+      const lista = x.videos.slice();
+      const j = i + d;
+      if (j < 0 || j >= lista.length) return x;
+      [lista[i], lista[j]] = [lista[j], lista[i]];
+      return { ...x, videos: lista };
     });
   }
 
@@ -293,6 +346,27 @@ export default function EditorProduto() {
           ? <label className="btn btn-secundario btn-pequeno" style={{ marginTop: 10 }}>{enviandoImagem ? "Enviando…" : "Enviar imagens"}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden onChange={(e) => void enviarImagens(e.target.files)} /></label>
           : <p className="texto-pequeno texto-suave">Sem permissão para enviar imagens.</p>}
         <p className="texto-pequeno texto-suave">JPG, PNG, WebP ou AVIF até 5 MB. Proporção recomendada 4:5 (ex.: 1200×1500). A primeira imagem é a capa.</p>
+        <h2 style={{ fontSize: 17, marginTop: 16 }}>Vídeos</h2>
+        <div className="editor-videos">
+          {f.videos.map((v, i) => (
+            <div key={v.id ?? `${v.tipo}-${i}`} className="editor-video">
+              <span className="texto-pequeno">{v.tipo === "youtube" ? `YouTube: ${v.url}` : `Arquivo: ${v.caminhoStorage.split("/").pop()}`}</span>
+              <button type="button" className="btn-link" onClick={() => moverVideo(i, -1)} aria-label="Mover vídeo para cima">↑</button>
+              <button type="button" className="btn-link" onClick={() => moverVideo(i, 1)} aria-label="Mover vídeo para baixo">↓</button>
+              <button type="button" className="btn-link" onClick={() => set("videos", f.videos.filter((_, j) => j !== i))} aria-label="Remover vídeo">✕</button>
+            </div>
+          ))}
+        </div>
+        {possuiPermissao(PERMISSOES.MIDIAS_ENVIAR) && f.videos.length < MAXIMO_VIDEOS ? (
+          <div className="editor-video-acoes">
+            <div className="editor-video-link">
+              <input type="url" value={linkVideo} onChange={(e) => setLinkVideo(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" aria-label="Link do YouTube" />
+              <button type="button" className="btn btn-secundario btn-pequeno" onClick={adicionarLinkYoutube} disabled={!linkVideo.trim()}>Adicionar link</button>
+            </div>
+            <label className="btn btn-secundario btn-pequeno" style={{ marginTop: 8 }}>{enviandoVideo ? `Enviando… ${progressoVideo}%` : "Enviar vídeo"}<input type="file" accept="video/mp4,video/webm" hidden disabled={enviandoVideo} onChange={(e) => { void enviarVideo(e.target.files?.[0] ?? null); e.target.value = ""; }} /></label>
+          </div>
+        ) : null}
+        <p className="texto-pequeno texto-suave">Até {MAXIMO_VIDEOS} vídeos: link do YouTube ou arquivo MP4/WebM de até 30 MB.</p>
       </div>
 
       <div hidden={aba !== "preco"} className="bloco">

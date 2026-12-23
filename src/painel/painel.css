@@ -26,6 +26,12 @@
 .editor-imagens { display: flex; gap: 10px; flex-wrap: wrap; }
 .editor-imagens figure { margin: 0; width: 110px; }
 .editor-imagens img { width: 110px; height: 136px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+.editor-videos { display: flex; flex-direction: column; gap: 6px; }
+.editor-video { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.editor-video > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-video-acoes { margin-top: 10px; }
+.editor-video-link { display: flex; gap: 8px; flex-wrap: wrap; }
+.editor-video-link input { flex: 1; min-width: 220px; }
 .editor-imagens figcaption { display: flex; justify-content: space-between; font-size: 12px; }
 .abas { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
 .abas button { border: 0; background: none; padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }

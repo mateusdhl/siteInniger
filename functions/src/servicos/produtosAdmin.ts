@@ -9,7 +9,8 @@ import { gerarSlug } from "../dominio/texto";
 import { CODIGO_CATEGORIA_PADRAO, codigoCategoriaValido, escolherCategoriaParaSku, gerarSkuVariacao } from "../dominio/sku";
 import { registrarContadorSku, reservarSkuAutomatico, type SkuReservado } from "./skuAutomatico";
 import { validarDestinoUrl } from "../utils/validacaoUrl";
-import type { ProdutoLoja, VariacaoLoja } from "../types/loja";
+import type { ProdutoLoja, VariacaoLoja, VideoProduto } from "../types/loja";
+import { extrairIdYoutube, LIMITE_VIDEO_BYTES, MAXIMO_VIDEOS_POR_PRODUTO, tipoVideoPermitido } from "../dominio/midia";
 import { sincronizarProdutoPublico } from "./catalogo";
 import { aplicarAjustes, calcularAlertaEstoque, type AjusteEstoque } from "./estoque";
 
@@ -42,6 +43,21 @@ export const esquemaImagem = z.object({
   alt: texto(160).default(""),
 });
 
+/* Vídeo por link (YouTube) ou arquivo já enviado ao Storage pelo painel. */
+export const esquemaVideo = z.discriminatedUnion("tipo", [
+  z.object({
+    id: z.string().max(60).optional(),
+    tipo: z.literal("youtube"),
+    url: z.string().trim().max(500),
+  }),
+  z.object({
+    id: z.string().max(60).optional(),
+    tipo: z.literal("arquivo"),
+    url: z.string().url().max(2000),
+    caminhoStorage: z.string().max(500),
+  }),
+]);
+
 export const esquemaProduto = z.object({
   nome: texto(140).min(3),
   slug: z.string().trim().max(90).regex(/^[a-z0-9-]*$/).optional(),
@@ -69,6 +85,7 @@ export const esquemaProduto = z.object({
   opcoes: z.array(texto(40)).max(3).default([]),
   variacoes: z.array(esquemaVariacao).max(100).default([]),
   imagens: z.array(esquemaImagem).max(15).default([]),
+  videos: z.array(esquemaVideo).max(MAXIMO_VIDEOS_POR_PRODUTO).default([]),
   dimensoes: z.object({
     pesoGramas: z.number().int().min(1).max(50000),
     alturaCm: z.number().min(1).max(200),
@@ -197,6 +214,44 @@ export function converterLegadoParaFormulario(dados: Legado): Partial<EntradaPro
 }
 
 /* =========================================================
+   CONFERIR VÍDEO ENVIADO AO STORAGE
+
+   O navegador envia o arquivo direto ao Storage; aqui o
+   backend confere caminho, existência, tipo e tamanho,
+   sem confiar nos valores enviados pelo cliente.
+========================================================= */
+
+async function conferirVideoNoStorage(
+  produtoId: string,
+  caminho: string,
+  url: string,
+  ordem: number,
+): Promise<{ tipoConteudo: "video/mp4" | "video/webm"; tamanhoBytes: number }> {
+  const rotulo = `Vídeo ${ordem + 1}:`;
+
+  if (!caminho.startsWith(`produtos/${produtoId}/`) || caminho.includes("..")) {
+    falhar("invalid-argument", `${rotulo} o arquivo não pertence a este produto.`);
+  }
+
+  if (!url.startsWith("https://firebasestorage.googleapis.com/v0/b/") || !url.includes(encodeURIComponent(caminho))) {
+    falhar("invalid-argument", `${rotulo} endereço de download inválido. Envie o vídeo novamente.`);
+  }
+
+  const arquivo = adminStorage.bucket().file(caminho);
+  const [existe] = await arquivo.exists();
+  if (!existe) falhar("invalid-argument", `${rotulo} o arquivo não foi encontrado. Envie novamente.`);
+
+  const [metadados] = await arquivo.getMetadata();
+  const tipo = String(metadados.contentType ?? "");
+  const tamanho = Number(metadados.size ?? 0);
+
+  if (!tipoVideoPermitido(tipo)) falhar("invalid-argument", `${rotulo} use MP4 ou WebM.`);
+  if (!(tamanho > 0 && tamanho <= LIMITE_VIDEO_BYTES)) falhar("invalid-argument", `${rotulo} o arquivo passa do limite de 30 MB.`);
+
+  return { tipoConteudo: tipo, tamanhoBytes: tamanho };
+}
+
+/* =========================================================
    SALVAR (CRIAR OU ATUALIZAR)
 ========================================================= */
 
@@ -229,6 +284,27 @@ export async function salvarProduto(
     } catch (erro) {
       falhar("invalid-argument", `Não foi possível copiar a imagem ${ordem + 1}. Envie o arquivo manualmente.`, { motivo: erro instanceof Error ? erro.message : "" });
     }
+  }
+
+  // Vídeos: link do YouTube é normalizado; arquivo é conferido no Storage.
+  const videos: VideoProduto[] = [];
+  for (const [ordem, video] of entrada.videos.entries()) {
+    const idVideo = video.id ?? randomUUID().slice(0, 12);
+
+    if (video.tipo === "youtube") {
+      const youtubeId = extrairIdYoutube(video.url);
+      if (!youtubeId) {
+        falhar("invalid-argument", `Vídeo ${ordem + 1}: informe um link válido do YouTube (youtube.com ou youtu.be).`);
+      }
+      videos.push({ id: idVideo, tipo: "youtube", youtubeId, url: `https://www.youtube.com/watch?v=${youtubeId}`, ordem });
+      continue;
+    }
+
+    const conferido = await conferirVideoNoStorage(produtoId, video.caminhoStorage, video.url, ordem);
+    videos.push({
+      id: idVideo, tipo: "arquivo", url: video.url, caminhoStorage: video.caminhoStorage,
+      tipoConteudo: conferido.tipoConteudo, tamanhoBytes: conferido.tamanhoBytes, ordem,
+    });
   }
 
   const refProduto = adminDb.collection("produtos").doc(produtoId);
@@ -363,6 +439,7 @@ export async function salvarProduto(
       variacoes,
       opcoes: entrada.opcoes,
       imagens,
+      videos,
       dimensoes: entrada.dimensoes,
       seoTitulo: entrada.seoTitulo,
       seoDescricao: entrada.seoDescricao,

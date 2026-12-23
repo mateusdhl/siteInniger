@@ -145,7 +145,7 @@ async function principal(): Promise<void> {
       caracteristicas: ["Produto de demonstração"], beneficios: [], modoDeUso: "Siga as orientações do fabricante.", composicao: null, precaucoes: ["Uso adulto."],
       precoCentavos: p.preco, precoPromocionalCentavos: p.promo, promocaoInicio: null, promocaoFim: null, custoCentavos: Math.round(p.preco * 0.45),
       controlarEstoque: true, estoqueMinimo: 3, opcoes: p.variacoes ? ["Cor"] : p.tamanhos ? ["Tamanho"] : [], variacoes,
-      imagens: [imagem], dimensoes: { pesoGramas: 300, alturaCm: 5, larguraCm: 12, comprimentoCm: 16 },
+      imagens: [imagem], videos: [], dimensoes: { pesoGramas: 300, alturaCm: 5, larguraCm: 12, comprimentoCm: 16 },
       seoTitulo: null, seoDescricao: null, classificacaoAdulta: true, destaque: p.destaque, novidade: Boolean(p.novidade),
     }, null, variacoes.length ? 0 : p.estoque, "seed", id);
 

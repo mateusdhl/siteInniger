@@ -115,6 +115,8 @@ export default function Produto() {
   }
 
   const imagens = produto.imagens.length ? produto.imagens : [{ url: "", alt: "" }];
+  // Só monta o endereço do YouTube com identificador de 11 caracteres válidos.
+  const videosValidos = produto.videos.filter((v) => v.tipo === "arquivo" || /^[A-Za-z0-9_-]{11}$/.test(v.youtubeId));
   const lista = relacionados(indice, produto);
 
   return (
@@ -130,6 +132,24 @@ export default function Produto() {
           {imagens.length > 1 && (
             <div className="galeria-miniaturas" role="group" aria-label="Imagens do produto">
               {imagens.map((img, i) => <button key={img.url} aria-pressed={i === imagem} aria-label={`Imagem ${i + 1}`} onClick={() => setImagem(i)}><img src={img.url} alt="" loading="lazy" /></button>)}
+            </div>
+          )}
+          {videosValidos.length > 0 && (
+            <div className="produto-videos" aria-label="Vídeos do produto">
+              {videosValidos.map((v, i) => v.tipo === "youtube" ? (
+                <div key={`yt-${v.youtubeId}`} className="video-proporcao">
+                  <iframe
+                    src={`https://www.youtube-nocookie.com/embed/${v.youtubeId}`}
+                    title={`Vídeo ${i + 1}: ${produto.nome}`}
+                    loading="lazy"
+                    allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="strict-origin-when-cross-origin"
+                  />
+                </div>
+              ) : (
+                <video key={v.url} src={v.url} controls preload="metadata" playsInline aria-label={`Vídeo ${i + 1}: ${produto.nome}`} />
+              ))}
             </div>
           )}
         </div>

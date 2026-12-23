@@ -68,6 +68,10 @@ export function montarDocumentoCatalogo(id: string, produto: ProdutoLoja, catego
     opcoes: produto.opcoes,
     variacoes,
     imagens: produto.imagens.slice().sort((a, b) => a.ordem - b.ordem).map((i) => ({ url: i.url, alt: i.alt })),
+    // Produtos antigos podem não ter o campo videos.
+    videos: (produto.videos ?? []).slice().sort((a, b) => a.ordem - b.ordem).map((v) =>
+      v.tipo === "youtube" ? { tipo: "youtube" as const, youtubeId: v.youtubeId } : { tipo: "arquivo" as const, url: v.url },
+    ),
     disponivel: produtoDisponivel(produto),
     ultimasUnidades: variacoes.length === 0 && produto.estoque.controlar && qtdSimples > 0 && qtdSimples <= LIMITE_ESTOQUE_BAIXO_EXIBIDO ? qtdSimples : null,
     dimensoes: produto.dimensoes,

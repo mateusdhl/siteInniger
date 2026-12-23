@@ -23,6 +23,24 @@ export interface ImagemProduto {
   ordem: number;
 }
 
+export type VideoProduto =
+  | {
+      id: string;
+      tipo: "youtube";
+      youtubeId: string;
+      url: string;
+      ordem: number;
+    }
+  | {
+      id: string;
+      tipo: "arquivo";
+      url: string;
+      caminhoStorage: string;
+      tipoConteudo: "video/mp4" | "video/webm";
+      tamanhoBytes: number;
+      ordem: number;
+    };
+
 export interface EstoqueItem {
   controlar: boolean;
   fisico: number;
@@ -74,6 +92,7 @@ export interface ProdutoLoja {
   /** Nomes das opções, ex.: ["Cor", "Tamanho"]. */
   opcoes: string[];
   imagens: ImagemProduto[];
+  videos: VideoProduto[];
   dimensoes: Dimensoes;
   seoTitulo: string | null;
   seoDescricao: string | null;

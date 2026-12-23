@@ -6,6 +6,7 @@ rules_version = '2';
    - Imagens públicas da vitrine: produtos/, categorias/, banners/
    - Upload somente por administradores ativos com permissão
      de mídia, apenas imagens (JPEG, PNG, WebP, AVIF) até 5 MB.
+   - Vídeos de produto (produtos/): MP4 ou WebM até 30 MB.
    - Todo o resto é negado.
 ========================================================= */
 
@@ -29,11 +30,16 @@ service firebase.storage {
         && request.resource.contentType.matches('image/(jpeg|png|webp|avif)');
     }
 
+    function videoValido() {
+      return request.resource.size <= 30 * 1024 * 1024
+        && request.resource.contentType.matches('video/(mp4|webm)');
+    }
+
     match /{pasta}/{entidade}/{arquivo} {
       allow read: if pasta in ['produtos', 'categorias', 'banners'];
       allow create, update: if pasta in ['produtos', 'categorias', 'banners']
         && adminDeMidia()
-        && imagemValida()
+        && (imagemValida() || (pasta == 'produtos' && videoValido()))
         && arquivo.matches('^[A-Za-z0-9._-]{1,120}$');
       allow delete: if pasta in ['produtos', 'categorias', 'banners'] && adminDeMidia();
     }

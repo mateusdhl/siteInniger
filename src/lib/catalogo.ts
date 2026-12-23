@@ -42,12 +42,14 @@ export interface VariacaoPublica {
   precoOriginalCentavos: number | null; disponivel: boolean; ultimasUnidades: number | null;
 }
 
+export type VideoPublico = { tipo: "youtube"; youtubeId: string } | { tipo: "arquivo"; url: string };
+
 export interface ProdutoPublico {
   id: string; nome: string; slug: string; sku: string; marca: string | null; categoriaIds: string[]; tags: string[];
   descricaoCurta: string; descricaoCompleta: string; caracteristicas: string[]; beneficios: string[];
   modoDeUso: string | null; composicao: string | null; precaucoes: string[];
   precoCentavos: number; precoOriginalCentavos: number | null; opcoes: string[]; variacoes: VariacaoPublica[];
-  imagens: { url: string; alt: string }[]; disponivel: boolean; ultimasUnidades: number | null;
+  imagens: { url: string; alt: string }[]; videos: VideoPublico[]; disponivel: boolean; ultimasUnidades: number | null;
   destaque: boolean; novidade: boolean; avaliacaoMedia: number | null; totalAvaliacoes: number;
   seoTitulo: string | null; seoDescricao: string | null;
 }
@@ -96,7 +98,9 @@ export async function carregarIndice(forcar = false): Promise<EntradaIndice[]> {
 export async function carregarProduto(id: string): Promise<ProdutoPublico | null> {
   const snap = await getDoc(doc(db, "catalogo", id));
   if (!snap.exists()) return null;
-  return { id: snap.id, ...(snap.data() as Omit<ProdutoPublico, "id">) };
+  const dados = snap.data() as Omit<ProdutoPublico, "id">;
+  // Produtos publicados antes dos vídeos existirem não têm o campo.
+  return { id: snap.id, ...dados, videos: dados.videos ?? [] };
 }
 
 export type Ordenacao = "relevancia" | "mais_vendidos" | "menor_preco" | "maior_preco" | "novidades" | "nome";

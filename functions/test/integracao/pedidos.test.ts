@@ -46,7 +46,7 @@ async function criarProduto(sku: string, estoque: number, preco = 5000, nome = `
     descricaoCurta: "Descrição", descricaoCompleta: "Completa", caracteristicas: [], beneficios: [], modoDeUso: null, composicao: null, precaucoes: [],
     precoCentavos: preco, precoPromocionalCentavos: null, promocaoInicio: null, promocaoFim: null, custoCentavos: 2000,
     controlarEstoque: true, estoqueMinimo: 1, opcoes: [], variacoes: [],
-    imagens: [{ url: "/img-hero.jpg", caminhoStorage: "produtos/x/img.jpg", alt: "" }],
+    imagens: [{ url: "/img-hero.jpg", caminhoStorage: "produtos/x/img.jpg", alt: "" }], videos: [],
     dimensoes: { pesoGramas: 300, alturaCm: 5, larguraCm: 10, comprimentoCm: 15 },
     seoTitulo: null, seoDescricao: null, classificacaoAdulta: true, destaque: true, novidade: false,
   }, null, estoque, "admin-teste");
